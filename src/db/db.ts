@@ -108,6 +108,26 @@ const MIGRATIONS: string[] = [
   );
   CREATE INDEX IF NOT EXISTS idx_appts_profile ON appointments(profile_id, at);
   `,
+  // v4: health records (photos / PDFs kept in the app's folder)
+  `
+  CREATE TABLE IF NOT EXISTS records (
+    id TEXT PRIMARY KEY NOT NULL,
+    profile_id TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    title TEXT NOT NULL,
+    date TEXT NOT NULL,
+    file_name TEXT NOT NULL,
+    mime TEXT NOT NULL,
+    vital_id TEXT,
+    appointment_id TEXT,
+    notes TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    deleted_at TEXT
+  );
+  CREATE INDEX IF NOT EXISTS idx_records_profile ON records(profile_id, date);
+  CREATE INDEX IF NOT EXISTS idx_records_vital ON records(vital_id);
+  `,
 ];
 
 async function migrate(db: SQLite.SQLiteDatabase): Promise<void> {

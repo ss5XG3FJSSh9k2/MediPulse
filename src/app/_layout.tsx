@@ -111,6 +111,9 @@ export default function RootLayout() {
         <Stack.Screen name="appointment/edit" options={{ title: 'Appointment', presentation: 'modal' }} />
         <Stack.Screen name="appointments" options={{ title: 'Appointments' }} />
         <Stack.Screen name="backup" options={{ title: 'Backup and restore' }} />
+        <Stack.Screen name="records/index" options={{ title: 'Records' }} />
+        <Stack.Screen name="records/add" options={{ title: 'Add a record', presentation: 'modal' }} />
+        <Stack.Screen name="records/[id]" options={{ title: 'Record' }} />
       </Stack>
       {!ready ? (
         <View style={[StyleSheet.absoluteFill, { alignItems: 'center', justifyContent: 'center', backgroundColor: colors.bg }]}>

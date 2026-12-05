@@ -19,6 +19,8 @@ Built with React Native + Expo. The optional sync server (Spring Boot + MySQL) i
 - **Prescription shorthand:** tap `1-0-1`, `1-1-1`, `½-0-½` (or type it the way the doctor wrote it) and Medic sets the times from your own day (morning, afternoon, evening and night times are set in Settings).
 - **Vitals log:** blood pressure, blood sugar (fasting, after a meal or random), weight, pulse, SpO2 and temperature. Each reading is flagged when it's outside the usual range, and each measure has its own trend chart and averages.
 - **Appointments:** doctor visits and lab tests, with a reminder at 7 PM the day before and another 2 hours before. They show on Today and in the report.
+- **Records:** photos or PDFs of lab reports, prescriptions, scans and bills for each person, with a viewer and sharing. A photo of the BP or sugar machine can be attached to a reading (as proof), and the doctor PDF lists the reports.
+- **Coming: scan the machine.** The plan for reading BP and sugar screens from a photo with an on-device seven-segment model is in [`docs/MODEL-PLAN.md`](docs/MODEL-PLAN.md), and the data collection form is in [`docs/DATA-COLLECTION.md`](docs/DATA-COLLECTION.md).
 - **Backup and restore:** everything in one .json file to save to Drive or another phone. Restoring merges with what's already there and never wipes it.
 - **Doctor report:** a PDF of every medicine, dose counts and a day-by-day record, shared from the phone.
 - **Privacy:** no account needed, and nothing leaves the phone unless you turn on sync.
@@ -66,6 +68,7 @@ src/
     vitals/            log a reading, history and chart per measure
     appointment/, appointments.tsx   doctor visits
     backup.tsx         backup to a file, restore
+    records/           photo / PDF records: list, add, view
     welcome.tsx        first run
   domain/              pure TypeScript, unit-tested
     schedule.ts        medicines -> dose times, dose state (upcoming/due/taken/skipped/missed)
@@ -77,6 +80,7 @@ src/
     vitals.ts          readings, ranges, stats
     appointments.ts    appointment reminders
     backup.ts          backup file format and checks
+    records.ts         record kinds, file helpers
   db/                  SQLite (expo-sqlite): schema, migrations, all reads/writes
   notify/reminders.ts  schedules notifications from the plan, handles Taken/Snooze/Skip
   report/report.ts     HTML -> PDF report (expo-print) and sharing
@@ -97,6 +101,7 @@ docs/
 
 - The notification buttons open the app briefly so the choice is always saved, even after Android has stopped the app in the background.
 - Some phone makers' battery savers (Xiaomi, Oppo, Vivo, Samsung "deep sleep") can delay reminders. Set Medic to "Unrestricted" battery use.
+- Records (photos and PDFs) stay on the phone: they aren't in the backup file or the sync yet. Share them from the record screen.
 - Sync uses last write wins, so if two phones edit the same medicine at the same moment, one edit wins.
 
 Medic is a reminder tool, not medical advice.

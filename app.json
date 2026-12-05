@@ -2,7 +2,7 @@
   "expo": {
     "name": "Medic",
     "slug": "medic",
-    "version": "0.2.0",
+    "version": "0.3.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "scheme": "medic",
@@ -13,7 +13,7 @@
     },
     "android": {
       "package": "com.medic.reminders",
-      "versionCode": 2,
+      "versionCode": 3,
       "adaptiveIcon": {
         "backgroundColor": "#0F766E",
         "foregroundImage": "./assets/android-icon-foreground.png",
@@ -51,7 +51,16 @@
           }
         }
       ],
-      "expo-font"
+      "expo-font",
+      "expo-image",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Medic lets you attach photos of reports and prescriptions.",
+          "cameraPermission": "Medic uses the camera to photograph reports, prescriptions and your BP or sugar machine.",
+          "microphonePermission": false
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": false

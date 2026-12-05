@@ -3,10 +3,12 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 
-import { listAppointments, listVitals } from '@/db/repo';
+import { listAppointments, listRecords, listVitals } from '@/db/repo';
+import { recordKindLabel, type HealthRecord } from '@/domain/records';
+import { RecordThumb } from '@/ui/RecordThumb';
 import { upcomingAppointments, type Appointment } from '@/domain/appointments';
 import { ageFrom } from '@/domain/health';
-import { formatDay, formatTime12, parseSlot } from '@/domain/time';
+import { formatDay, formatTime12, parseDateKey, parseSlot } from '@/domain/time';
 import { classifyVital, FLAG_LABEL, formatVital, VITALS, type Vital } from '@/domain/vitals';
 import { onDataChanged } from '@/state/events';
 import { useAppData } from '@/state/useData';
@@ -20,13 +22,15 @@ export default function HealthTab() {
   const { data } = useAppData(1);
   const [vitals, setVitals] = useState<Vital[]>([]);
   const [appts, setAppts] = useState<Appointment[]>([]);
+  const [records, setRecords] = useState<HealthRecord[]>([]);
   const profileId = data?.profile?.id;
 
   const load = useCallback(async () => {
     if (!profileId) return;
-    const [v, a] = await Promise.all([listVitals(profileId), listAppointments(profileId)]);
+    const [v, a, r] = await Promise.all([listVitals(profileId), listAppointments(profileId), listRecords(profileId)]);
     setVitals(v);
     setAppts(a);
+    setRecords(r);
   }, [profileId]);
 
   useEffect(() => {
@@ -96,6 +100,32 @@ export default function HealthTab() {
           );
         })}
       </View>
+
+      <SectionLabel right={<Text style={styles.link} onPress={() => router.push('/records/add')}>Add</Text>}>Records</SectionLabel>
+      {records.length === 0 ? (
+        <Card onPress={() => router.push('/records/add')}>
+          <Text style={type.small}>Photograph lab reports, prescriptions and scans so they are always with you.</Text>
+        </Card>
+      ) : (
+        <>
+          {records.slice(0, 3).map((r) => (
+            <Card key={r.id} onPress={() => router.push(`/records/${r.id}`)} style={{ padding: space.md }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md }}>
+                <RecordThumb r={r} size={48} />
+                <View style={{ flex: 1 }}>
+                  <Text style={type.h3} numberOfLines={1}>
+                    {r.title}
+                  </Text>
+                  <Text style={type.small}>
+                    {recordKindLabel(r.kind)} · {formatDay(parseDateKey(r.date))}
+                  </Text>
+                </View>
+              </View>
+            </Card>
+          ))}
+          <Button title={`All records (${records.length})`} kind="ghost" small onPress={() => router.push('/records')} style={{ alignSelf: 'flex-start' }} />
+        </>
+      )}
 
       <SectionLabel right={<Text style={styles.link} onPress={() => router.push('/appointment/edit')}>Add</Text>}>Appointments</SectionLabel>
       {upcoming.length === 0 ? (

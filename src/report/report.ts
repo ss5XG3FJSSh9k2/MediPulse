@@ -10,6 +10,7 @@ import type { DoseLog, Medicine, Profile } from '@/domain/types';
 import { formatDay, formatTime12, parseDateKey, parseSlot } from '@/domain/time';
 import { classifyVital, formatVital, vitalStats, VITALS, type Vital } from '@/domain/vitals';
 import { upcomingAppointments, type Appointment } from '@/domain/appointments';
+import { recordKindLabel, type HealthRecord } from '@/domain/records';
 import { doseLabel, foodLabel } from '@/ui/labels';
 
 function esc(s: string): string {
@@ -47,6 +48,19 @@ function vitalsHtml(vitals: Vital[]): string {
   return `<h2>Vitals</h2><table><tr><th>Measure</th><th>Latest</th><th class="num">Average</th><th class="num">Range</th><th class="num">Readings</th><th class="num">Outside usual range</th></tr>${rows}</table>`;
 }
 
+function recordsHtml(list: HealthRecord[]): string {
+  const live = list.filter((r) => !r.deletedAt && r.kind !== 'device_reading').slice(0, 15);
+  if (!live.length) return '';
+  return `<h2>Reports on the phone</h2><table>${live
+    .map(
+      (r) =>
+        `<tr><td style="width:22%">${esc(formatDay(parseDateKey(r.date)))}</td><td><b>${esc(r.title)}</b> <span class="muted">(${esc(
+          recordKindLabel(r.kind),
+        )})</span>${r.notes ? `<br>${esc(r.notes)}` : ''}</td></tr>`,
+    )
+    .join('')}</table><div class="muted">The photos themselves can be shown from the Medic app.</div>`;
+}
+
 function appointmentsHtml(list: Appointment[], now: Date): string {
   const next = upcomingAppointments(list, now).slice(0, 5);
   if (!next.length) return '';
@@ -69,6 +83,7 @@ export function reportHtml(
   missedAfterMinutes: number,
   vitals: Vital[] = [],
   appointments: Appointment[] = [],
+  records: HealthRecord[] = [],
 ): string {
   const r = adherence(meds, logs, now, days, missedAfterMinutes);
   const byId = new Map(r.byMedicine.map((m) => [m.medicineId, m]));
@@ -137,6 +152,7 @@ export function reportHtml(
   ${healthHtml(profile, now)}
   ${vitalsHtml(vitals)}
   ${appointmentsHtml(appointments, now)}
+  ${recordsHtml(records)}
   <h2>Medicines</h2>
   <table><tr><th>Medicine</th><th>Dose</th><th>Schedule</th><th class="num">Taken</th><th class="num">Skipped</th><th class="num">Missed</th><th class="num">Adherence</th></tr>${medRows}</table>
   ${prnRows ? `<h2>Taken when needed</h2><table><tr><th>Medicine</th><th class="num">Times</th></tr>${prnRows}</table>` : ''}

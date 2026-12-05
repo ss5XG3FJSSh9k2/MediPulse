@@ -1,12 +1,15 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Alert, KeyboardAvoidingView, Platform, Text, View } from 'react-native';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 
-import { addVital, getSettings, listProfiles } from '@/db/repo';
+import { addRecord, addVital, getSettings, listProfiles } from '@/db/repo';
+import { discardFile, pickPhoto, recordUri, takePhoto, type PickedFile } from '@/records/files';
+import { Image } from 'expo-image';
 import type { Profile } from '@/domain/types';
 import { dateKey, timeOf } from '@/domain/time';
 import {
   classifyVital,
+  formatVital,
   FLAG_LABEL,
   SUGAR_CONTEXTS,
   validateVital,
@@ -37,13 +40,27 @@ export default function AddVital() {
   const [profiles, setProfiles] = useState<Profile[]>([]);
   const [profileId, setProfileId] = useState<string>('');
   const [saving, setSaving] = useState(false);
+  const [photo, setPhoto] = useState<PickedFile | null>(null);
+  const photoRef = useRef<PickedFile | null>(null);
+  const saved = useRef(false);
 
   useEffect(() => {
     void Promise.all([getSettings(), listProfiles()]).then(([s, ps]) => {
       setProfiles(ps);
       setProfileId(s.activeProfileId ?? ps[0]?.id ?? '');
     });
+    return () => {
+      if (!saved.current && photoRef.current) void discardFile(photoRef.current.fileName);
+    };
   }, []);
+
+  const addPhoto = async (how: 'camera' | 'gallery') => {
+    const f = how === 'camera' ? await takePhoto() : await pickPhoto();
+    if (!f) return;
+    if (photoRef.current) void discardFile(photoRef.current.fileName);
+    photoRef.current = f;
+    setPhoto(f);
+  };
 
   const m = vitalMeta(kind);
   const v1 = num(a);
@@ -66,7 +83,7 @@ export default function AddVital() {
     }
     setSaving(true);
     try {
-      await addVital({
+      const vital = await addVital({
         profileId,
         kind,
         value1: v1,
@@ -75,6 +92,21 @@ export default function AddVital() {
         takenAt: takenAt.toISOString(),
         note,
       });
+      if (photo) {
+        await addRecord({
+          id: photo.id,
+          profileId,
+          kind: 'device_reading',
+          title: `${m.label} ${formatVital(vital)} ${m.unit}`,
+          date: day,
+          fileName: photo.fileName,
+          mime: photo.mime,
+          vitalId: vital.id,
+          appointmentId: null,
+          notes: note,
+        });
+      }
+      saved.current = true;
       router.back();
     } finally {
       setSaving(false);
@@ -159,6 +191,22 @@ export default function AddVital() {
           <TimeButton value={time} onChange={setTime} />
         </View>
         <Field label="Note (optional)" placeholder="e.g. after a walk" value={note} onChangeText={setNote} />
+
+        <FieldLabel>Photo of the machine (optional)</FieldLabel>
+        {photo ? (
+          <View style={{ marginBottom: space.md }}>
+            <Image source={{ uri: recordUri(photo.fileName) }} style={{ width: '100%', height: 200, borderRadius: 12, backgroundColor: '#0E1716' }} contentFit="contain" />
+            <Text style={[type.small, { marginTop: 6 }]}>Check the numbers above match the screen. The photo is saved with this reading.</Text>
+          </View>
+        ) : (
+          <Text style={[type.small, { marginBottom: space.sm }]}>
+            Keeps proof of the reading for your doctor. It is saved in Records too.
+          </Text>
+        )}
+        <View style={{ flexDirection: 'row', gap: space.sm }}>
+          <Button title={photo ? 'Retake' : 'Take photo'} icon="camera-outline" kind="secondary" small onPress={() => void addPhoto('camera')} style={{ flex: 1 }} />
+          <Button title="Gallery" icon="image-outline" kind="ghost" small onPress={() => void addPhoto('gallery')} style={{ flex: 1 }} />
+        </View>
       </Screen>
     </KeyboardAvoidingView>
   );

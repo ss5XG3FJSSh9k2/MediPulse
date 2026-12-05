@@ -10,6 +10,7 @@ import { nowIso, sortTimes } from '@/domain/time';
 import { validRoutine } from '@/domain/routine';
 import type { Vital } from '@/domain/vitals';
 import type { Appointment } from '@/domain/appointments';
+import type { HealthRecord } from '@/domain/records';
 import { emitDataChanged } from '@/state/events';
 
 /* ---------------- row mapping ---------------- */
@@ -194,6 +195,7 @@ export async function deleteProfile(id: string): Promise<void> {
     await db.runAsync('UPDATE dose_logs SET deleted_at = ?, updated_at = ? WHERE profile_id = ? AND deleted_at IS NULL', now, now, id);
     await db.runAsync('UPDATE vitals SET deleted_at = ?, updated_at = ? WHERE profile_id = ? AND deleted_at IS NULL', now, now, id);
     await db.runAsync('UPDATE appointments SET deleted_at = ?, updated_at = ? WHERE profile_id = ? AND deleted_at IS NULL', now, now, id);
+    await db.runAsync('UPDATE records SET deleted_at = ?, updated_at = ? WHERE profile_id = ? AND deleted_at IS NULL', now, now, id);
     await db.runAsync('DELETE FROM snoozes WHERE medicine_id IN (SELECT id FROM medicines WHERE profile_id = ?)', id);
   });
   emitDataChanged();
@@ -621,5 +623,76 @@ export async function deleteAppointment(id: string): Promise<void> {
   const db = await getDb();
   const now = nowIso();
   await db.runAsync('UPDATE appointments SET deleted_at = ?, updated_at = ? WHERE id = ?', now, now, id);
+  emitDataChanged();
+}
+
+/* ---------------- records (photos / PDFs) ---------------- */
+
+type RecordRow = {
+  id: string; profile_id: string; kind: string; title: string; date: string; file_name: string; mime: string;
+  vital_id: string | null; appointment_id: string | null; notes: string; created_at: string; updated_at: string;
+  deleted_at: string | null;
+};
+
+function toRecord(r: RecordRow): HealthRecord {
+  return {
+    id: r.id, profileId: r.profile_id, kind: r.kind as HealthRecord['kind'], title: r.title, date: r.date,
+    fileName: r.file_name, mime: r.mime, vitalId: r.vital_id, appointmentId: r.appointment_id, notes: r.notes,
+    createdAt: r.created_at, updatedAt: r.updated_at, deletedAt: r.deleted_at,
+  };
+}
+
+export async function listRecords(profileId: string): Promise<HealthRecord[]> {
+  const db = await getDb();
+  const rows = await db.getAllAsync<RecordRow>(
+    'SELECT * FROM records WHERE deleted_at IS NULL AND profile_id = ? ORDER BY date DESC, created_at DESC',
+    profileId,
+  );
+  return rows.map(toRecord);
+}
+
+export async function getRecord(id: string): Promise<HealthRecord | null> {
+  const db = await getDb();
+  const r = await db.getFirstAsync<RecordRow>('SELECT * FROM records WHERE id = ?', id);
+  return r ? toRecord(r) : null;
+}
+
+/** Photos linked to vitals, by vital id. */
+export async function recordsByVital(profileId: string): Promise<Map<string, HealthRecord>> {
+  const db = await getDb();
+  const rows = await db.getAllAsync<RecordRow>(
+    'SELECT * FROM records WHERE deleted_at IS NULL AND profile_id = ? AND vital_id IS NOT NULL',
+    profileId,
+  );
+  return new Map(rows.map((r) => [r.vital_id as string, toRecord(r)]));
+}
+
+export async function addRecord(r: Omit<HealthRecord, 'createdAt' | 'updatedAt' | 'deletedAt'>): Promise<HealthRecord> {
+  const db = await getDb();
+  const now = nowIso();
+  const full: HealthRecord = { ...r, createdAt: now, updatedAt: now, deletedAt: null };
+  await db.runAsync(
+    `INSERT INTO records (id, profile_id, kind, title, date, file_name, mime, vital_id, appointment_id, notes, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    full.id, full.profileId, full.kind, full.title.trim(), full.date, full.fileName, full.mime, full.vitalId,
+    full.appointmentId, full.notes.trim(), now, now,
+  );
+  emitDataChanged();
+  return full;
+}
+
+export async function updateRecord(id: string, patch: Pick<HealthRecord, 'kind' | 'title' | 'date' | 'notes'>): Promise<void> {
+  const db = await getDb();
+  await db.runAsync(
+    'UPDATE records SET kind = ?, title = ?, date = ?, notes = ?, updated_at = ? WHERE id = ?',
+    patch.kind, patch.title.trim(), patch.date, patch.notes.trim(), nowIso(), id,
+  );
+  emitDataChanged();
+}
+
+export async function deleteRecordRow(id: string): Promise<void> {
+  const db = await getDb();
+  const now = nowIso();
+  await db.runAsync('UPDATE records SET deleted_at = ?, updated_at = ? WHERE id = ?', now, now, id);
   emitDataChanged();
 }

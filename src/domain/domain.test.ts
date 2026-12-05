@@ -250,3 +250,13 @@ test('backup round-trip and validation', async () => {
   assert.equal(parseBackup(JSON.stringify({ app: 'other', data: {} })).ok, false);
   assert.equal(parseBackup(JSON.stringify({ ...file, version: 99 })).ok, false);
 });
+
+test('records: file extensions and titles', async () => {
+  const { extensionFor, isPdf, defaultTitle } = await import('./records');
+  assert.equal(extensionFor('image/jpeg', 'IMG_001.JPEG'), 'jpg');
+  assert.equal(extensionFor('application/pdf', 'report.pdf'), 'pdf');
+  assert.equal(extensionFor('image/png', null), 'png');
+  assert.equal(extensionFor(null, 'weird.exe'), 'jpg');
+  assert.equal(isPdf({ mime: 'application/octet-stream', fileName: 'x.PDF' }), true);
+  assert.equal(defaultTitle('lab_report', 'Sat, 5 Dec'), 'Lab report, Sat, 5 Dec');
+});

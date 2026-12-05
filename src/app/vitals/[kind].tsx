@@ -2,7 +2,9 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 
-import { deleteVital, getSettings, listVitals } from '@/db/repo';
+import { deleteVital, getSettings, listVitals, recordsByVital } from '@/db/repo';
+import type { HealthRecord } from '@/domain/records';
+import { Ionicons } from '@expo/vector-icons';
 import { addDays, formatDay, formatTime12, timeOf } from '@/domain/time';
 import { classifyVital, FLAG_LABEL, formatVital, SUGAR_CONTEXTS, vitalMeta, vitalStats, VITALS, type Vital, type VitalKind } from '@/domain/vitals';
 import { onDataChanged } from '@/state/events';
@@ -18,12 +20,14 @@ export default function VitalHistory() {
   const m = vitalMeta(kind);
   const [range, setRange] = useState(30);
   const [list, setList] = useState<Vital[]>([]);
+  const [photos, setPhotos] = useState<Map<string, HealthRecord>>(new Map());
 
   const load = useCallback(async () => {
     const s = await getSettings();
     if (!s.activeProfileId) return;
     const all = await listVitals(s.activeProfileId, addDays(new Date(), -range).toISOString());
     setList(all.filter((v) => v.kind === kind));
+    setPhotos(await recordsByVital(s.activeProfileId));
   }, [kind, range]);
 
   useEffect(() => {
@@ -102,6 +106,15 @@ export default function VitalHistory() {
                         {v.note ? ` · ${v.note}` : ''}
                       </Text>
                     </View>
+                    {photos.has(v.id) ? (
+                      <Pressable
+                        onPress={() => router.push(`/records/${photos.get(v.id)?.id}`)}
+                        hitSlop={8}
+                        accessibilityLabel="Open the photo of this reading"
+                      >
+                        <Ionicons name="camera" size={20} color={colors.primary} />
+                      </Pressable>
+                    ) : null}
                     {kind !== 'weight' ? <Pill label={FLAG_LABEL[f]} fg={FLAG_COLORS[f].fg} bg={FLAG_COLORS[f].bg} /> : null}
                   </View>
                 </Card>
