@@ -260,3 +260,49 @@ test('records: file extensions and titles', async () => {
   assert.equal(isPdf({ mime: 'application/octet-stream', fileName: 'x.PDF' }), true);
   assert.equal(defaultTitle('lab_report', 'Sat, 5 Dec'), 'Lab report, Sat, 5 Dec');
 });
+
+test('seven-segment: BP monitor layout with clock and pulse', async () => {
+  const { readDisplay } = await import('./sevenseg');
+  const digit = (cls: string, x: number, y: number, h: number, conf = 0.9) => ({ cls, x, y, w: h * 0.55, h, conf });
+  const row = (text: string, x0: number, y: number, h: number, conf = 0.9) =>
+    text.split('').map((c, i) => digit(c, x0 + i * h * 0.65, y, h, conf));
+  const dets = [
+    { cls: 'display', x: 300, y: 300, w: 400, h: 460, conf: 0.95 },
+    ...row('1406', 150, 100, 30), // clock: 4 digits, ignored
+    ...row('128', 250, 180, 90), // systolic
+    ...row('84', 300, 300, 90), // diastolic
+    ...row('76', 380, 420, 45), // pulse
+    digit('8', 800, 800, 50), // outside the display, ignored
+  ];
+  const r = readDisplay(dets, 'bp');
+  assert.equal(r.kind, 'bp');
+  if (r.kind === 'bp') {
+    assert.deepEqual([r.sys, r.dia, r.pulse], [128, 84, 76]);
+    assert.deepEqual(r.warnings, []);
+  }
+  const auto = readDisplay(dets, 'auto');
+  assert.equal(auto.kind, 'bp');
+  // A tight display box that clips the first digit's centre still keeps that digit.
+  const tight = [{ cls: 'display', x: 420, y: 300, w: 330, h: 460, conf: 0.95 }, ...dets.slice(1)];
+  const t = readDisplay(tight, 'bp');
+  assert.equal(t.kind, 'bp');
+  if (t.kind === 'bp') assert.equal(t.sys, 128);
+});
+
+test('seven-segment: glucometer, low confidence and nothing found', async () => {
+  const { readDisplay, groupNumbers } = await import('./sevenseg');
+  const d = (cls: string, x: number, y: number, h: number, conf = 0.9) => ({ cls, x, y, w: h * 0.55, h, conf });
+  const sugar = [d('1', 100, 100, 80), d('1', 152, 100, 80, 0.5), d('2', 204, 100, 80), d('0', 300, 250, 20), d('9', 313, 250, 20)];
+  const r = readDisplay(sugar, 'sugar');
+  assert.equal(r.kind, 'sugar');
+  if (r.kind === 'sugar') {
+    assert.equal(r.value, 112);
+    assert.equal(r.warnings.length, 1); // one digit at 0.5 -> check
+  }
+  // Two numbers on one row separated by a gap are split.
+  const split = groupNumbers([d('1', 0, 0, 40), d('2', 26, 0, 40), d('7', 200, 0, 40), d('5', 226, 0, 40)]);
+  assert.deepEqual(split.map((n) => n.value), [12, 75]);
+  assert.equal(readDisplay([], 'auto').kind, 'none');
+  // Diastolic above systolic is impossible: no BP.
+  assert.equal(readDisplay([d('8', 0, 0, 50), d('0', 30, 0, 50), d('1', 0, 100, 50), d('2', 30, 100, 50), d('0', 60, 100, 50)], 'bp').kind, 'none');
+});

@@ -81,6 +81,7 @@ src/
     appointments.ts    appointment reminders
     backup.ts          backup file format and checks
     records.ts         record kinds, file helpers
+    sevenseg.ts        reads BP / sugar numbers from detected digit boxes (for Scan the machine)
   db/                  SQLite (expo-sqlite): schema, migrations, all reads/writes
   notify/reminders.ts  schedules notifications from the plan, handles Taken/Snooze/Skip
   report/report.ts     HTML -> PDF report (expo-print) and sharing
@@ -89,6 +90,14 @@ src/
 docs/
   BACKEND-SPEC.md      the server spec (for the Spring Boot backend)
   openapi.yaml         the API contract the app uses
+  DATA-COLLECTION.md   Google Form plan for photos of home BP and sugar machines
+  MODEL-PLAN.md        the "scan the machine" model: pipeline, datasets, targets
+ml/                    Python, not part of the app bundle
+  synth_sevenseg.py    synthetic BP / glucometer screens with YOLO labels
+  sevenseg_post.py     Python copy of src/domain/sevenseg.ts
+  check_post.py        checks the post-processing on true boxes
+  make_notebook.py     builds train_sevenseg.ipynb (edit cells here)
+  train_sevenseg.ipynb Colab: data, training, accuracy, TFLite export
 ```
 
 **Reminders are rebuilt, not patched.** Whenever data changes or the app opens, `planReminders()` works out exactly which notifications should exist for the next 72 hours (at most 60, because of the iOS limit). `rebuildReminders()` then cancels the old ones and schedules those. Nothing goes out of sync after edits, deletes or undo. Open the app at least every few days so the window keeps moving.

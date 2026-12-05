@@ -26,7 +26,8 @@ photo ──► 1. find the display ──► 2. find each digit (box + class 0�
 ### 1. Data (2–3 weeks, in parallel with other work)
 - Collect photos with the Google Form in `DATA-COLLECTION.md`. Target 300–500 real photos across at least 8 models.
 - Download the Drive folder and **rename every file to a random id** (the form puts uploaders' names in file names). Keep the label table (`id, device, sys, dia, pulse, sugar, light`) as `labels.csv` with no names in it.
-- **Synthetic data**: render seven-segment numbers (fonts like DSEG7) on LCD-like backgrounds with random blur, glare, tilt and noise, around 5,000 images. This teaches the digit shapes. The real photos teach real life.
+- **Synthetic data** (`ml/synth_sevenseg.py`, built): draws BP and glucometer screens segment by segment, with ghost segments, a clock row, labels, a device bezel, tilt, perspective, blur, glare, noise and JPEG artefacts, and writes YOLO labels plus the true readings. About 6,000 images teach the digit shapes; the real photos teach real life.
+- **Public datasets**: see [Public datasets](#public-datasets) below. They add real photos without waiting for the form.
 - Split by **machine model**, not by photo: 70% train / 15% validation / 15% test, with at least 2 models appearing only in test. This shows whether it works on machines it has never seen.
 
 ### 2. Labelling (about 1 week)
@@ -35,9 +36,10 @@ photo ──► 1. find the display ──► 2. find each digit (box + class 0�
 - Keep the typed numbers from the form as the **ground truth for the whole reading**. This is how you check the end-to-end result.
 
 ### 3. Training (a few days, Google Colab free GPU or Kaggle)
-- Notebook `ml/train_sevenseg.ipynb` (to write):
-  - start from COCO-pretrained YOLOv8n or EfficientDet-Lite0;
-  - train on synthetic data, then fine-tune on the real photos;
+- Notebook `ml/train_sevenseg.ipynb` (built; open it in Colab with a T4 GPU and Run all):
+  - starts from COCO-pretrained YOLOv8n;
+  - trains on synthetic data plus any public datasets you turn on, and tests on your own photos;
+  - no left-right flips (a mirrored 2 looks like a 5);
   - augment with brightness/contrast, motion blur, perspective ±15°, glare blobs and JPEG compression.
 - **Metrics to report:**
   - digit mAP@0.5;
@@ -54,6 +56,39 @@ photo ──► 1. find the display ──► 2. find each digit (box + class 0�
 ### 5. Getting better over time
 - Each confirmed reading where the user corrected a number is a hard example. Later, with opt-in, users can share these anonymously to retrain.
 - Track the reading accuracy per app version, and roll back if it drops.
+
+## Public datasets
+
+Free labelled photos you can add before your own collection is ready. **Open each page and check its licence before
+using it**, and credit the authors in the README and the dataset card. The notebook downloads the Roboflow ones with
+your free API key and maps their class names to ours (`0`–`9`, `display`); anything it can't map is dropped.
+
+| Dataset | What's in it | Licence | Use |
+|---|---|---|---|
+| [medical_readings](https://universe.roboflow.com/medicaldevice/medical_readings) (Roboflow Universe, Medicaldevice) | BP and sugar screens with seven-segment digit boxes | check page | train |
+| [Glucometer](https://universe.roboflow.com/glucometerocr/glucometer) (Roboflow Universe, GlucometerOCR) | glucometer screens with digit boxes | CC BY 4.0 (credit the authors) | train |
+| [blood-pressure-monitor-display](https://universe.roboflow.com/final-project-cwtfb/blood-pressure-monitor-display) (Roboflow Universe) | BP monitor displays | check page | train |
+| [Oxford seven-segment resources](https://eng.ox.ac.uk/lcmt/resources/resources-seven-segment) (University of Oxford) | real photos of glucometers and BP monitors taken with several phones, plus a synthetic digit set | see page; cite the paper | **test only** |
+
+- Oxford paper to cite: Finnegan et al., "Automated method for detecting and reading seven-segment digits from images
+  of blood glucose metres and blood pressure monitors", Journal of Medical Engineering & Technology, 2019
+  (doi 10.1080/03091902.2019.1673844).
+- Keep the Oxford photos and your own Google Form photos **out of training**. They are the honest test: machines and
+  phones the model has never seen.
+- Skip paid sets (for example DataCluster Labs on Roboflow); they need a licence for this kind of use.
+- Write down which datasets and versions each model was trained on (the notebook prints them).
+
+## What's built so far
+
+| Piece | File | Status |
+|---|---|---|
+| Post-processing (digits to numbers to BP or sugar) | `src/domain/sevenseg.ts`, tested in `domain.test.ts` | done |
+| Same logic in Python for the notebook | `ml/sevenseg_post.py` | done |
+| Synthetic data generator | `ml/synth_sevenseg.py` | done |
+| Post-processing check on true synthetic boxes | `ml/check_post.py` | 6,000/6,000 (100%) |
+| Training notebook | `ml/train_sevenseg.ipynb` (made by `ml/make_notebook.py`) | done; dry run passes, full training not run yet |
+| Your own photos | Google Form, `DATA-COLLECTION.md` | to collect |
+| Scan screen in the app | `expo-camera` plus the TFLite model | after the model passes the target |
 
 ## Risks and how they are handled
 

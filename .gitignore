@@ -39,3 +39,10 @@ yarn-error.*
 # generated native folders
 /ios
 /android
+
+# ML outputs (synthetic images, runs, models)
+/data/
+ml/data/
+runs/
+*.pt
+__pycache__/
