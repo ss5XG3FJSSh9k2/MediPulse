@@ -1,0 +1,104 @@
+// Builds a printable adherence report for a doctor and shares it as a PDF.
+
+import * as Print from 'expo-print';
+import * as Sharing from 'expo-sharing';
+
+import { adherence } from '@/domain/adherence';
+import { scheduleSummary } from '@/domain/schedule';
+import type { DoseLog, Medicine, Profile } from '@/domain/types';
+import { formatDay, formatTime12, parseDateKey } from '@/domain/time';
+import { doseLabel, foodLabel } from '@/ui/labels';
+
+function esc(s: string): string {
+  return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c] as string);
+}
+
+export function reportHtml(
+  profile: Profile,
+  meds: Medicine[],
+  logs: DoseLog[],
+  now: Date,
+  days: number,
+  missedAfterMinutes: number,
+): string {
+  const r = adherence(meds, logs, now, days, missedAfterMinutes);
+  const byId = new Map(r.byMedicine.map((m) => [m.medicineId, m]));
+  const from = formatDay(parseDateKey(r.days[0].date));
+  const to = formatDay(now);
+  const live = meds.filter((m) => !m.deletedAt);
+
+  const medRows = live
+    .map((m) => {
+      const s = byId.get(m.id);
+      const pct = s?.percent == null ? '–' : `${s.percent}%`;
+      return `<tr>
+        <td><b>${esc(m.name)}</b>${m.strength ? ` ${esc(m.strength)}` : ''}${m.paused ? ' <span class="muted">(paused)</span>' : ''}</td>
+        <td>${esc(doseLabel(m))}${m.food !== 'any' ? `, ${esc(foodLabel(m.food).toLowerCase())}` : ''}</td>
+        <td>${esc(scheduleSummary(m, formatTime12))}</td>
+        <td class="num">${s ? s.taken : 0}</td>
+        <td class="num">${s ? s.skipped : 0}</td>
+        <td class="num">${s ? s.missed : 0}</td>
+        <td class="num"><b>${pct}</b></td>
+      </tr>`;
+    })
+    .join('');
+
+  const dayRows = [...r.days]
+    .reverse()
+    .filter((d) => d.scheduled > 0)
+    .map(
+      (d) => `<tr>
+        <td>${esc(formatDay(parseDateKey(d.date)))}</td>
+        <td class="num">${d.scheduled}</td>
+        <td class="num">${d.taken}</td>
+        <td class="num">${d.skipped}</td>
+        <td class="num">${d.missed}</td>
+      </tr>`,
+    )
+    .join('');
+
+  const prn = logs.filter((l) => !l.scheduledFor && !l.deletedAt && l.status === 'taken');
+  const prnRows = live
+    .filter((m) => m.frequency === 'as_needed')
+    .map((m) => `<tr><td>${esc(m.name)}</td><td class="num">${prn.filter((l) => l.medicineId === m.id).length}</td></tr>`)
+    .join('');
+
+  return `<!DOCTYPE html><html><head><meta charset="utf-8">
+<style>
+  body { font-family: -apple-system, Roboto, Helvetica, Arial, sans-serif; color: #13211F; padding: 28px; font-size: 12px; }
+  h1 { font-size: 22px; margin: 0; }
+  h2 { font-size: 14px; margin: 22px 0 8px; text-transform: uppercase; letter-spacing: .5px; color: #0F766E; }
+  .muted { color: #4B5B58; }
+  .big { font-size: 28px; font-weight: 700; }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid #E2E8E6; vertical-align: top; }
+  th { background: #F6F8F7; font-size: 11px; }
+  .num { text-align: right; white-space: nowrap; }
+  .cards { display: flex; gap: 16px; margin-top: 16px; }
+  .card { flex: 1; border: 1px solid #E2E8E6; border-radius: 10px; padding: 12px; }
+  footer { margin-top: 24px; font-size: 10px; color: #8A9996; }
+</style></head><body>
+  <h1>Medicine record: ${esc(profile.name)}</h1>
+  <div class="muted">${esc(from)} to ${esc(to)} (${days} days) · made with Medic</div>
+  <div class="cards">
+    <div class="card"><div class="muted">Doses taken on schedule</div><div class="big">${r.totals.percent == null ? '–' : `${r.totals.percent}%`}</div></div>
+    <div class="card"><div class="muted">Taken / skipped / missed</div><div class="big">${r.totals.taken} / ${r.totals.skipped} / ${r.totals.missed}</div></div>
+    <div class="card"><div class="muted">Current streak</div><div class="big">${r.streakDays} day${r.streakDays === 1 ? '' : 's'}</div></div>
+  </div>
+  <h2>Medicines</h2>
+  <table><tr><th>Medicine</th><th>Dose</th><th>Schedule</th><th class="num">Taken</th><th class="num">Skipped</th><th class="num">Missed</th><th class="num">Adherence</th></tr>${medRows}</table>
+  ${prnRows ? `<h2>Taken when needed</h2><table><tr><th>Medicine</th><th class="num">Times</th></tr>${prnRows}</table>` : ''}
+  <h2>Day by day</h2>
+  <table><tr><th>Day</th><th class="num">Due</th><th class="num">Taken</th><th class="num">Skipped</th><th class="num">Missed</th></tr>${dayRows || '<tr><td colspan="5" class="muted">No scheduled doses in this period.</td></tr>'}</table>
+  <footer>A dose counts as missed when it was not marked within ${missedAfterMinutes} minutes of its time. This record is kept by the patient and is not a medical document.</footer>
+</body></html>`;
+}
+
+export async function shareReport(html: string, fileTitle: string): Promise<void> {
+  const { uri } = await Print.printToFileAsync({ html, base64: false });
+  if (await Sharing.isAvailableAsync()) {
+    await Sharing.shareAsync(uri, { mimeType: 'application/pdf', dialogTitle: fileTitle, UTI: 'com.adobe.pdf' });
+  } else {
+    await Print.printAsync({ uri });
+  }
+}

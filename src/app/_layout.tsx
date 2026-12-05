@@ -1,0 +1,107 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, AppState, StyleSheet, Text, View } from 'react-native';
+import { Stack, router } from 'expo-router';
+import { StatusBar } from 'expo-status-bar';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
+import * as Notifications from 'expo-notifications';
+
+import { getDb } from '@/db/db';
+import { getSettings, listProfiles } from '@/db/repo';
+import { configureNotifications, handleResponse, rebuildReminders } from '@/notify/reminders';
+import { onDataChanged } from '@/state/events';
+import { colors, type } from '@/ui/theme';
+
+export default function RootLayout() {
+  const [ready, setReady] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const rebuildTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // Start-up: database, notification setup, first-run check.
+  useEffect(() => {
+    (async () => {
+      try {
+        await getDb();
+        await configureNotifications();
+        const [settings, profiles] = await Promise.all([getSettings(), listProfiles()]);
+        setReady(true);
+        if (!settings.onboarded || profiles.length === 0) {
+          router.replace('/welcome');
+        }
+        void rebuildReminders();
+        // A tap or button press that launched the app from a killed state.
+        const last = await Notifications.getLastNotificationResponseAsync();
+        if (last) {
+          const url = await handleResponse(last);
+          await Notifications.clearLastNotificationResponseAsync().catch(() => undefined);
+          if (url && url !== '/') router.push(url as never);
+        }
+      } catch (e) {
+        setError(e instanceof Error ? e.message : String(e));
+      }
+    })();
+  }, []);
+
+  // Taps and action buttons while the app is running or in the background.
+  useEffect(() => {
+    const sub = Notifications.addNotificationResponseReceivedListener((response) => {
+      void handleResponse(response).then((url) => {
+        if (url && url !== '/') router.push(url as never);
+      });
+    });
+    return () => sub.remove();
+  }, []);
+
+  // Any data change rebuilds the reminder schedule (debounced). So does coming back to the app.
+  useEffect(() => {
+    const schedule = () => {
+      if (rebuildTimer.current) clearTimeout(rebuildTimer.current);
+      rebuildTimer.current = setTimeout(() => void rebuildReminders(), 600);
+    };
+    const off = onDataChanged(schedule);
+    const sub = AppState.addEventListener('change', (s) => {
+      if (s === 'active') schedule();
+    });
+    return () => {
+      off();
+      sub.remove();
+      if (rebuildTimer.current) clearTimeout(rebuildTimer.current);
+    };
+  }, []);
+
+  if (error) {
+    return (
+      <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24, backgroundColor: colors.bg }}>
+        <Text style={type.h2}>Medic could not start</Text>
+        <Text style={[type.small, { textAlign: 'center', marginTop: 8 }]}>{error}</Text>
+      </View>
+    );
+  }
+
+  return (
+    <SafeAreaProvider>
+      <StatusBar style="dark" />
+      <Stack
+        screenOptions={{
+          headerShadowVisible: false,
+          headerStyle: { backgroundColor: colors.bg },
+          headerTintColor: colors.ink,
+          headerTitleStyle: { fontWeight: '700' },
+          contentStyle: { backgroundColor: colors.bg },
+        }}
+      >
+        <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+        <Stack.Screen name="welcome" options={{ headerShown: false, gestureEnabled: false }} />
+        <Stack.Screen name="medicine/edit" options={{ title: 'Medicine', presentation: 'modal' }} />
+        <Stack.Screen name="medicine/[id]" options={{ title: '' }} />
+        <Stack.Screen name="profiles" options={{ title: 'People' }} />
+        <Stack.Screen name="sync" options={{ title: 'Account and sync' }} />
+        <Stack.Screen name="privacy" options={{ title: 'Privacy' }} />
+      </Stack>
+      {!ready ? (
+        <View style={[StyleSheet.absoluteFill, { alignItems: 'center', justifyContent: 'center', backgroundColor: colors.bg }]}>
+          <ActivityIndicator color={colors.primary} />
+        </View>
+      ) : null}
+    </SafeAreaProvider>
+  );
+}

@@ -1,0 +1,283 @@
+/* eslint-disable import/namespace -- AndroidImportance etc. are re-exported by expo-notifications; tsc checks them */
+// Local notifications: setup, permission, rebuilding the schedule, and handling taps/actions.
+// Everything works offline. The plan comes from src/domain/reminderPlan.ts.
+
+import { Platform } from 'react-native';
+import * as Notifications from 'expo-notifications';
+
+import {
+  clearOldSnoozes,
+  getMedicine,
+  getSettings,
+  listLogs,
+  listMedicines,
+  listProfiles,
+  listSnoozes,
+  logDose,
+  snoozeDose,
+} from '@/db/repo';
+import { parseReminderId, planReminders, type PlannedReminder } from '@/domain/reminderPlan';
+import type { Medicine, Profile } from '@/domain/types';
+import { addDays, formatTime12, parseSlot } from '@/domain/time';
+import { doseLabel, foodLabel } from '@/ui/labels';
+
+export const DOSE_CHANNEL = 'doses';
+export const REFILL_CHANNEL = 'refills';
+export const DOSE_CATEGORY = 'dose';
+
+export const ACTION_TAKEN = 'TAKEN';
+export const ACTION_SNOOZE = 'SNOOZE';
+export const ACTION_SKIP = 'SKIP';
+
+let configured = false;
+
+/** Call once at startup. Safe to call again. */
+export async function configureNotifications(): Promise<void> {
+  if (configured) return;
+  configured = true;
+
+  Notifications.setNotificationHandler({
+    handleNotification: async () => ({
+      shouldShowBanner: true,
+      shouldShowList: true,
+      shouldPlaySound: true,
+      shouldSetBadge: false,
+    }),
+  });
+
+  if (Platform.OS === 'android') {
+    await Notifications.setNotificationChannelAsync(DOSE_CHANNEL, {
+      name: 'Medicine reminders',
+      description: 'Reminds you when a dose is due.',
+      importance: Notifications.AndroidImportance.MAX,
+      vibrationPattern: [0, 400, 250, 400],
+      lightColor: '#0F766E',
+      lockscreenVisibility: Notifications.AndroidNotificationVisibility.PUBLIC,
+      bypassDnd: false,
+    });
+    await Notifications.setNotificationChannelAsync(REFILL_CHANNEL, {
+      name: 'Refill alerts',
+      description: 'Tells you when a medicine is running low.',
+      importance: Notifications.AndroidImportance.DEFAULT,
+    });
+  }
+
+  // The actions open the app so the choice is always saved, even if Android had stopped the app.
+  await Notifications.setNotificationCategoryAsync(DOSE_CATEGORY, [
+    { identifier: ACTION_TAKEN, buttonTitle: 'Taken', options: { opensAppToForeground: true } },
+    { identifier: ACTION_SNOOZE, buttonTitle: 'Snooze', options: { opensAppToForeground: true } },
+    { identifier: ACTION_SKIP, buttonTitle: 'Skip', options: { opensAppToForeground: true } },
+  ]);
+}
+
+export type PermissionState = 'granted' | 'denied' | 'undetermined';
+
+export async function getPermission(): Promise<PermissionState> {
+  const p = await Notifications.getPermissionsAsync();
+  if (p.granted) return 'granted';
+  return p.canAskAgain ? 'undetermined' : 'denied';
+}
+
+export async function requestPermission(): Promise<PermissionState> {
+  const p = await Notifications.requestPermissionsAsync({
+    ios: { allowAlert: true, allowBadge: false, allowSound: true },
+  });
+  if (p.granted) return 'granted';
+  return p.canAskAgain ? 'undetermined' : 'denied';
+}
+
+/** Android 12+: exact alarms make reminders ring on the minute instead of "about" then. */
+export async function getExactAlarms(): Promise<boolean> {
+  if (Platform.OS !== 'android') return true;
+  try {
+    const r = await Notifications.getExactAlarmPermissionsAsync();
+    return r.granted;
+  } catch {
+    return true;
+  }
+}
+
+export async function requestExactAlarms(): Promise<boolean> {
+  if (Platform.OS !== 'android') return true;
+  try {
+    const r = await Notifications.requestExactAlarmPermissionsAsync();
+    return r.granted;
+  } catch {
+    return false;
+  }
+}
+
+function contentFor(p: PlannedReminder, med: Medicine, profile: Profile | undefined, profileCount: number) {
+  const who = profileCount > 1 && profile ? `${profile.name}: ` : '';
+  const when = formatTime12(p.scheduledFor.slice(11));
+  const food = med.food !== 'any' ? ` · ${foodLabel(med.food)}` : '';
+  const strength = med.strength ? ` ${med.strength}` : '';
+  const title =
+    p.kind === 'followup'
+      ? `${who}Did you take ${med.name}?`
+      : p.kind === 'snooze'
+        ? `${who}Reminder: ${med.name}${strength}`
+        : `${who}Time for ${med.name}${strength}`;
+  const body =
+    p.kind === 'followup'
+      ? `${doseLabel(med)} was due at ${when}. Tap Taken or Skip.`
+      : `${doseLabel(med)} · ${when}${food}`;
+  return {
+    title,
+    body,
+    data: { kind: p.kind, medicineId: p.medicineId, scheduledFor: p.scheduledFor, url: '/' },
+    categoryIdentifier: DOSE_CATEGORY,
+    sound: true,
+  } satisfies Notifications.NotificationContentInput;
+}
+
+let rebuilding: Promise<void> | null = null;
+let rebuildAgain = false;
+
+/**
+ * Cancels every scheduled dose reminder and schedules exactly what the plan says.
+ * Calls made while one is running are merged into one more run.
+ */
+export function rebuildReminders(): Promise<void> {
+  if (rebuilding) {
+    rebuildAgain = true;
+    return rebuilding;
+  }
+  rebuilding = (async () => {
+    try {
+      do {
+        rebuildAgain = false;
+        await rebuildOnce();
+      } while (rebuildAgain);
+    } finally {
+      rebuilding = null;
+    }
+  })();
+  return rebuilding;
+}
+
+async function rebuildOnce(): Promise<void> {
+  if ((await getPermission()) !== 'granted') return;
+  await clearOldSnoozes();
+  const [settings, profiles, meds, snoozes] = await Promise.all([
+    getSettings(),
+    listProfiles(),
+    listMedicines(),
+    listSnoozes(),
+  ]);
+  const logs = await listLogs(addDays(new Date(), -1).toISOString());
+  const plan = planReminders(meds, profiles, logs, snoozes, settings, new Date());
+
+  const existing = await Notifications.getAllScheduledNotificationsAsync();
+  for (const n of existing) {
+    if (parseReminderId(n.identifier)) {
+      await Notifications.cancelScheduledNotificationAsync(n.identifier);
+    }
+  }
+
+  // Clear reminders already in the tray for doses that have since been logged.
+  const loggedKeys = new Set(logs.filter((l) => l.scheduledFor).map((l) => `${l.medicineId}|${l.scheduledFor}`));
+  const presented = await Notifications.getPresentedNotificationsAsync().catch(() => []);
+  for (const n of presented) {
+    const r = parseReminderId(n.request.identifier);
+    if (r && loggedKeys.has(`${r.medicineId}|${r.scheduledFor}`)) {
+      await Notifications.dismissNotificationAsync(n.request.identifier).catch(() => undefined);
+    }
+  }
+
+  const medById = new Map(meds.map((m) => [m.id, m]));
+  const profileById = new Map(profiles.map((p) => [p.id, p]));
+  for (const p of plan) {
+    const med = medById.get(p.medicineId);
+    if (!med) continue;
+    try {
+      await Notifications.scheduleNotificationAsync({
+        identifier: p.id,
+        content: contentFor(p, med, profileById.get(med.profileId), profiles.length),
+        trigger: {
+          type: Notifications.SchedulableTriggerInputTypes.DATE,
+          date: p.at,
+          channelId: DOSE_CHANNEL,
+        },
+      });
+    } catch (e) {
+      console.warn('Could not schedule reminder', p.id, e);
+    }
+  }
+}
+
+/** Shows a refill alert right away. */
+export async function notifyLowStock(med: Medicine): Promise<void> {
+  if ((await getPermission()) !== 'granted') return;
+  await Notifications.scheduleNotificationAsync({
+    content: {
+      title: `Running low: ${med.name}`,
+      body: `${med.stock ?? 0} ${med.doseUnit} left. Time to get a refill.`,
+      data: { kind: 'refill', medicineId: med.id, url: `/medicine/${med.id}` },
+    },
+    trigger: null,
+  });
+}
+
+/** Sends a test reminder in 5 seconds so the user can check sound and buttons. */
+export async function sendTestReminder(): Promise<void> {
+  await Notifications.scheduleNotificationAsync({
+    content: {
+      title: 'Test reminder',
+      body: 'This is how your medicine reminders will look.',
+      data: { kind: 'test' },
+    },
+    trigger: {
+      type: Notifications.SchedulableTriggerInputTypes.TIME_INTERVAL,
+      seconds: 5,
+      channelId: DOSE_CHANNEL,
+    },
+  });
+}
+
+const handled = new Set<string>();
+
+/**
+ * Handles a tap or an action button. Returns a route to open, if any.
+ * The same response can arrive twice (listener + last response on cold start), so it is de-duplicated.
+ */
+export async function handleResponse(response: Notifications.NotificationResponse): Promise<string | null> {
+  const req = response.notification.request;
+  const dedupe = `${req.identifier}|${response.actionIdentifier}|${response.notification.date}`;
+  if (handled.has(dedupe)) return null;
+  handled.add(dedupe);
+
+  const data = (req.content.data ?? {}) as { medicineId?: string; scheduledFor?: string; url?: string };
+  const parsed = parseReminderId(req.identifier);
+  const medicineId = parsed?.medicineId ?? data.medicineId;
+  const scheduledFor = parsed?.scheduledFor ?? data.scheduledFor;
+
+  try {
+    if (medicineId && scheduledFor) {
+      const med = await getMedicine(medicineId);
+      if (med && !med.deletedAt) {
+        if (response.actionIdentifier === ACTION_TAKEN) {
+          const r = await logDose(medicineId, scheduledFor, 'taken');
+          if (r.lowStock) await notifyLowStock(r.lowStock);
+        } else if (response.actionIdentifier === ACTION_SKIP) {
+          await logDose(medicineId, scheduledFor, 'skipped');
+        } else if (response.actionIdentifier === ACTION_SNOOZE) {
+          const s = await getSettings();
+          await snoozeDose(medicineId, scheduledFor, s.snoozeMinutes);
+        }
+      }
+    }
+  } finally {
+    await Notifications.dismissNotificationAsync(req.identifier).catch(() => undefined);
+    await rebuildReminders();
+  }
+  if (response.actionIdentifier === Notifications.DEFAULT_ACTION_IDENTIFIER) {
+    return typeof data.url === 'string' ? data.url : '/';
+  }
+  return null;
+}
+
+/** Reminder time for a slot, for display. */
+export function slotTime(scheduledFor: string): Date {
+  return parseSlot(scheduledFor);
+}

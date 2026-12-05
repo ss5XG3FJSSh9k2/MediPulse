@@ -1,0 +1,237 @@
+openapi: 3.0.3
+info:
+  title: Medic API
+  version: 0.1.0
+  description: |
+    Backend for the Medic medicine-reminder app (Spring Boot + MySQL).
+    The app works offline; this API adds accounts, backup and sharing between phones.
+    All ids are UUID strings made by the app. All timestamps are ISO-8601 UTC strings,
+    except `scheduledFor`, which is the phone's local wall-clock time "YYYY-MM-DDTHH:MM".
+servers:
+  - url: http://localhost:8080
+security:
+  - bearerAuth: []
+paths:
+  /api/health:
+    get:
+      security: []
+      summary: Health check
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { type: object, properties: { status: { type: string, example: ok } } }
+  /api/auth/register:
+    post:
+      security: []
+      summary: Create an account
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RegisterRequest' }
+      responses:
+        '201': { description: Created, content: { application/json: { schema: { $ref: '#/components/schemas/AuthResponse' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '409': { description: Email already registered, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+  /api/auth/login:
+    post:
+      security: []
+      summary: Sign in
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LoginRequest' }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/AuthResponse' } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /api/me:
+    get:
+      summary: Current user
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/User' } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /api/sync:
+    get:
+      summary: Pull rows changed on the server after `since`
+      parameters:
+        - in: query
+          name: since
+          required: false
+          description: ISO timestamp from the previous sync. Omit to get everything.
+          schema: { type: string, format: date-time }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/PullResponse' } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+    post:
+      summary: Push rows changed on the phone (upsert, last write wins on updatedAt)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SyncPayload' }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/PushResponse' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /api/profiles:
+    get:
+      summary: List the user's people (not deleted)
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/Profile' } } } } }
+  /api/profiles/{id}/medicines:
+    get:
+      summary: Medicines of one person (not deleted)
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/Medicine' } } } } }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /api/profiles/{id}/dose-logs:
+    get:
+      summary: Dose logs of one person between two dates
+      parameters:
+        - { $ref: '#/components/parameters/Id' }
+        - { in: query, name: from, required: true, schema: { type: string, format: date } }
+        - { in: query, name: to, required: true, schema: { type: string, format: date } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/DoseLog' } } } } }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /api/profiles/{id}/adherence:
+    get:
+      summary: Adherence summary (taken / skipped / logged) per medicine for the last N days
+      parameters:
+        - { $ref: '#/components/parameters/Id' }
+        - { in: query, name: days, schema: { type: integer, minimum: 1, maximum: 365, default: 30 } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/AdherenceSummary' } } } }
+        '404': { $ref: '#/components/responses/NotFound' }
+components:
+  securitySchemes:
+    bearerAuth: { type: http, scheme: bearer, bearerFormat: JWT }
+  parameters:
+    Id: { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+  responses:
+    BadRequest: { description: Invalid input, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+    Unauthorized: { description: Missing or bad token / wrong password, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+    NotFound: { description: Not found or not yours, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+  schemas:
+    Error:
+      type: object
+      required: [message]
+      properties:
+        message: { type: string, example: Email already registered }
+        fields: { type: object, additionalProperties: { type: string } }
+    RegisterRequest:
+      type: object
+      required: [name, email, password]
+      properties:
+        name: { type: string, maxLength: 80 }
+        email: { type: string, format: email }
+        password: { type: string, minLength: 6, maxLength: 100 }
+    LoginRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email: { type: string, format: email }
+        password: { type: string }
+    User:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        email: { type: string }
+    AuthResponse:
+      type: object
+      properties:
+        token: { type: string, description: JWT, valid 30 days }
+        user: { $ref: '#/components/schemas/User' }
+    Profile:
+      type: object
+      required: [id, name, relation, color, createdAt, updatedAt]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string, maxLength: 80 }
+        relation: { type: string, maxLength: 40 }
+        color: { type: string, example: '#0F766E' }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+        deletedAt: { type: string, format: date-time, nullable: true }
+    Medicine:
+      type: object
+      required: [id, profileId, name, form, doseAmount, doseUnit, frequency, times, weekdays, intervalDays, startDate, paused, createdAt, updatedAt]
+      properties:
+        id: { type: string, format: uuid }
+        profileId: { type: string, format: uuid }
+        name: { type: string, maxLength: 60 }
+        form: { type: string, enum: [tablet, capsule, syrup, drops, injection, inhaler, cream, other] }
+        doseAmount: { type: number, example: 1 }
+        doseUnit: { type: string, example: tablet }
+        strength: { type: string, example: 500 mg }
+        food: { type: string, enum: [before_food, after_food, with_food, any] }
+        notes: { type: string }
+        color: { type: string }
+        frequency: { type: string, enum: [daily, weekdays, interval, as_needed] }
+        times: { type: array, items: { type: string, pattern: '^\d{2}:\d{2}$' }, example: ['08:00', '20:00'] }
+        weekdays: { type: array, items: { type: integer, minimum: 1, maximum: 7 }, description: '1 = Monday ... 7 = Sunday' }
+        intervalDays: { type: integer, minimum: 1, maximum: 30 }
+        startDate: { type: string, format: date }
+        endDate: { type: string, format: date, nullable: true }
+        stock: { type: number, nullable: true }
+        refillAt: { type: number, nullable: true }
+        paused: { type: boolean }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+        deletedAt: { type: string, format: date-time, nullable: true }
+    DoseLog:
+      type: object
+      required: [id, profileId, medicineId, status, loggedAt, updatedAt]
+      properties:
+        id: { type: string, format: uuid }
+        profileId: { type: string, format: uuid }
+        medicineId: { type: string, format: uuid }
+        scheduledFor: { type: string, nullable: true, example: '2026-12-05T08:00', description: 'Local time of the scheduled dose; null for an as-needed dose' }
+        status: { type: string, enum: [taken, skipped] }
+        loggedAt: { type: string, format: date-time }
+        note: { type: string }
+        updatedAt: { type: string, format: date-time }
+        deletedAt: { type: string, format: date-time, nullable: true }
+    SyncPayload:
+      type: object
+      required: [profiles, medicines, doseLogs]
+      properties:
+        profiles: { type: array, items: { $ref: '#/components/schemas/Profile' } }
+        medicines: { type: array, items: { $ref: '#/components/schemas/Medicine' } }
+        doseLogs: { type: array, items: { $ref: '#/components/schemas/DoseLog' } }
+    PullResponse:
+      allOf:
+        - $ref: '#/components/schemas/SyncPayload'
+        - type: object
+          required: [serverTime]
+          properties:
+            serverTime: { type: string, format: date-time }
+    PushResponse:
+      type: object
+      properties:
+        serverTime: { type: string, format: date-time }
+        accepted:
+          type: object
+          properties:
+            profiles: { type: integer }
+            medicines: { type: integer }
+            doseLogs: { type: integer }
+    AdherenceSummary:
+      type: object
+      properties:
+        profileId: { type: string, format: uuid }
+        days: { type: integer }
+        medicines:
+          type: array
+          items:
+            type: object
+            properties:
+              medicineId: { type: string, format: uuid }
+              name: { type: string }
+              taken: { type: integer }
+              skipped: { type: integer }

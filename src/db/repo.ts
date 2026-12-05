@@ -1,0 +1,435 @@
+// All reads and writes go through here. Every write emits a data-changed event.
+
+import { getDb } from './db';
+import { newId } from '@/domain/id';
+import type { DoseLog, DoseStatus, Medicine, Profile, Settings } from '@/domain/types';
+import { DEFAULT_SETTINGS } from '@/domain/types';
+import type { MedicineDraft } from '@/domain/validate';
+import type { Snooze } from '@/domain/reminderPlan';
+import { nowIso, sortTimes } from '@/domain/time';
+import { emitDataChanged } from '@/state/events';
+
+/* ---------------- row mapping ---------------- */
+
+type ProfileRow = {
+  id: string; name: string; relation: string; color: string;
+  created_at: string; updated_at: string; deleted_at: string | null;
+};
+type MedicineRow = {
+  id: string; profile_id: string; name: string; form: string; dose_amount: number; dose_unit: string;
+  strength: string; food: string; notes: string; color: string; frequency: string; times: string;
+  weekdays: string; interval_days: number; start_date: string; end_date: string | null;
+  stock: number | null; refill_at: number | null; paused: number;
+  created_at: string; updated_at: string; deleted_at: string | null;
+};
+type LogRow = {
+  id: string; profile_id: string; medicine_id: string; scheduled_for: string | null; status: string;
+  logged_at: string; note: string; updated_at: string; deleted_at: string | null;
+};
+
+function parseJsonArray<T>(s: string): T[] {
+  try {
+    const v = JSON.parse(s);
+    return Array.isArray(v) ? (v as T[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function toProfile(r: ProfileRow): Profile {
+  return {
+    id: r.id, name: r.name, relation: r.relation, color: r.color,
+    createdAt: r.created_at, updatedAt: r.updated_at, deletedAt: r.deleted_at,
+  };
+}
+
+export function toMedicine(r: MedicineRow): Medicine {
+  return {
+    id: r.id,
+    profileId: r.profile_id,
+    name: r.name,
+    form: r.form as Medicine['form'],
+    doseAmount: r.dose_amount,
+    doseUnit: r.dose_unit,
+    strength: r.strength,
+    food: r.food as Medicine['food'],
+    notes: r.notes,
+    color: r.color,
+    frequency: r.frequency as Medicine['frequency'],
+    times: parseJsonArray<string>(r.times),
+    weekdays: parseJsonArray<number>(r.weekdays),
+    intervalDays: r.interval_days,
+    startDate: r.start_date,
+    endDate: r.end_date,
+    stock: r.stock,
+    refillAt: r.refill_at,
+    paused: r.paused === 1,
+    createdAt: r.created_at,
+    updatedAt: r.updated_at,
+    deletedAt: r.deleted_at,
+  };
+}
+
+export function toLog(r: LogRow): DoseLog {
+  return {
+    id: r.id, profileId: r.profile_id, medicineId: r.medicine_id, scheduledFor: r.scheduled_for,
+    status: r.status as DoseStatus, loggedAt: r.logged_at, note: r.note,
+    updatedAt: r.updated_at, deletedAt: r.deleted_at,
+  };
+}
+
+/* ---------------- settings ---------------- */
+
+export async function getSettings(): Promise<Settings> {
+  const db = await getDb();
+  const rows = await db.getAllAsync<{ key: string; value: string }>('SELECT key, value FROM settings');
+  const s: Settings = { ...DEFAULT_SETTINGS };
+  for (const { key, value } of rows) {
+    if (!(key in s)) continue;
+    try {
+      (s as unknown as Record<string, unknown>)[key] = JSON.parse(value);
+    } catch {
+      // ignore a corrupt value, keep the default
+    }
+  }
+  return s;
+}
+
+export async function updateSettings(patch: Partial<Settings>): Promise<Settings> {
+  const db = await getDb();
+  await db.withTransactionAsync(async () => {
+    for (const [key, value] of Object.entries(patch)) {
+      await db.runAsync(
+        'INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value',
+        key,
+        JSON.stringify(value ?? null),
+      );
+    }
+  });
+  emitDataChanged();
+  return getSettings();
+}
+
+/* ---------------- profiles ---------------- */
+
+export async function listProfiles(): Promise<Profile[]> {
+  const db = await getDb();
+  const rows = await db.getAllAsync<ProfileRow>(
+    'SELECT * FROM profiles WHERE deleted_at IS NULL ORDER BY created_at',
+  );
+  return rows.map(toProfile);
+}
+
+export async function createProfile(name: string, relation: string, color: string): Promise<Profile> {
+  const db = await getDb();
+  const now = nowIso();
+  const p: Profile = { id: newId(), name: name.trim(), relation: relation.trim(), color, createdAt: now, updatedAt: now, deletedAt: null };
+  await db.runAsync(
+    'INSERT INTO profiles (id, name, relation, color, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)',
+    p.id, p.name, p.relation, p.color, p.createdAt, p.updatedAt,
+  );
+  emitDataChanged();
+  return p;
+}
+
+export async function updateProfile(id: string, patch: Pick<Profile, 'name' | 'relation' | 'color'>): Promise<void> {
+  const db = await getDb();
+  await db.runAsync(
+    'UPDATE profiles SET name = ?, relation = ?, color = ?, updated_at = ? WHERE id = ?',
+    patch.name.trim(), patch.relation.trim(), patch.color, nowIso(), id,
+  );
+  emitDataChanged();
+}
+
+/** Soft-deletes a profile and everything that belongs to it. */
+export async function deleteProfile(id: string): Promise<void> {
+  const db = await getDb();
+  const now = nowIso();
+  await db.withTransactionAsync(async () => {
+    await db.runAsync('UPDATE profiles SET deleted_at = ?, updated_at = ? WHERE id = ?', now, now, id);
+    await db.runAsync('UPDATE medicines SET deleted_at = ?, updated_at = ? WHERE profile_id = ? AND deleted_at IS NULL', now, now, id);
+    await db.runAsync('UPDATE dose_logs SET deleted_at = ?, updated_at = ? WHERE profile_id = ? AND deleted_at IS NULL', now, now, id);
+    await db.runAsync('DELETE FROM snoozes WHERE medicine_id IN (SELECT id FROM medicines WHERE profile_id = ?)', id);
+  });
+  emitDataChanged();
+}
+
+/* ---------------- medicines ---------------- */
+
+export async function listMedicines(profileId?: string): Promise<Medicine[]> {
+  const db = await getDb();
+  const rows = profileId
+    ? await db.getAllAsync<MedicineRow>(
+        'SELECT * FROM medicines WHERE deleted_at IS NULL AND profile_id = ? ORDER BY paused, name COLLATE NOCASE',
+        profileId,
+      )
+    : await db.getAllAsync<MedicineRow>(
+        'SELECT * FROM medicines WHERE deleted_at IS NULL ORDER BY paused, name COLLATE NOCASE',
+      );
+  return rows.map(toMedicine);
+}
+
+export async function getMedicine(id: string): Promise<Medicine | null> {
+  const db = await getDb();
+  const r = await db.getFirstAsync<MedicineRow>('SELECT * FROM medicines WHERE id = ?', id);
+  return r ? toMedicine(r) : null;
+}
+
+function medicineParams(m: Medicine): (string | number | null)[] {
+  return [
+    m.profileId, m.name.trim(), m.form, m.doseAmount, m.doseUnit.trim(), m.strength.trim(), m.food,
+    m.notes.trim(), m.color, m.frequency, JSON.stringify(sortTimes(m.times)), JSON.stringify([...m.weekdays].sort()),
+    m.intervalDays, m.startDate, m.endDate, m.stock, m.refillAt, m.paused ? 1 : 0, m.updatedAt,
+  ];
+}
+
+export async function createMedicine(draft: MedicineDraft): Promise<Medicine> {
+  const db = await getDb();
+  const now = nowIso();
+  const m: Medicine = { ...draft, id: newId(), createdAt: now, updatedAt: now, deletedAt: null };
+  await db.runAsync(
+    `INSERT INTO medicines (profile_id, name, form, dose_amount, dose_unit, strength, food, notes, color, frequency,
+      times, weekdays, interval_days, start_date, end_date, stock, refill_at, paused, updated_at, id, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ...medicineParams(m), m.id, m.createdAt,
+  );
+  emitDataChanged();
+  return m;
+}
+
+export async function updateMedicine(id: string, draft: MedicineDraft): Promise<void> {
+  const db = await getDb();
+  const existing = await getMedicine(id);
+  if (!existing) throw new Error('Medicine not found');
+  const m: Medicine = { ...existing, ...draft, id, updatedAt: nowIso() };
+  await db.withTransactionAsync(async () => {
+    await db.runAsync(
+      `UPDATE medicines SET profile_id = ?, name = ?, form = ?, dose_amount = ?, dose_unit = ?, strength = ?, food = ?,
+        notes = ?, color = ?, frequency = ?, times = ?, weekdays = ?, interval_days = ?, start_date = ?, end_date = ?,
+        stock = ?, refill_at = ?, paused = ?, updated_at = ? WHERE id = ?`,
+      ...medicineParams(m), id,
+    );
+    // A changed schedule makes old snoozes meaningless.
+    await db.runAsync('DELETE FROM snoozes WHERE medicine_id = ?', id);
+  });
+  emitDataChanged();
+}
+
+export async function setMedicinePaused(id: string, paused: boolean): Promise<void> {
+  const db = await getDb();
+  await db.runAsync('UPDATE medicines SET paused = ?, updated_at = ? WHERE id = ?', paused ? 1 : 0, nowIso(), id);
+  if (paused) await db.runAsync('DELETE FROM snoozes WHERE medicine_id = ?', id);
+  emitDataChanged();
+}
+
+export async function setMedicineStock(id: string, stock: number | null): Promise<void> {
+  const db = await getDb();
+  await db.runAsync('UPDATE medicines SET stock = ?, updated_at = ? WHERE id = ?', stock, nowIso(), id);
+  emitDataChanged();
+}
+
+export async function deleteMedicine(id: string): Promise<void> {
+  const db = await getDb();
+  const now = nowIso();
+  await db.withTransactionAsync(async () => {
+    await db.runAsync('UPDATE medicines SET deleted_at = ?, updated_at = ? WHERE id = ?', now, now, id);
+    await db.runAsync('DELETE FROM snoozes WHERE medicine_id = ?', id);
+  });
+  emitDataChanged();
+}
+
+/* ---------------- dose logs ---------------- */
+
+export async function listLogs(fromIso: string, profileId?: string): Promise<DoseLog[]> {
+  const db = await getDb();
+  // scheduled_for is local "YYYY-MM-DDTHH:MM"; logged_at is ISO. Compare on the date prefix for both.
+  const day = fromIso.slice(0, 10);
+  const rows = profileId
+    ? await db.getAllAsync<LogRow>(
+        `SELECT * FROM dose_logs WHERE deleted_at IS NULL AND profile_id = ?
+         AND (scheduled_for >= ? OR (scheduled_for IS NULL AND logged_at >= ?)) ORDER BY logged_at`,
+        profileId, day, fromIso,
+      )
+    : await db.getAllAsync<LogRow>(
+        `SELECT * FROM dose_logs WHERE deleted_at IS NULL
+         AND (scheduled_for >= ? OR (scheduled_for IS NULL AND logged_at >= ?)) ORDER BY logged_at`,
+        day, fromIso,
+      );
+  return rows.map(toLog);
+}
+
+export interface LogResult {
+  log: DoseLog;
+  lowStock: Medicine | null; // set when this dose took the stock to the refill level
+}
+
+/**
+ * Marks a scheduled dose taken or skipped (or logs an as-needed dose when scheduledFor is null).
+ * Taking a dose subtracts it from the stock.
+ */
+export async function logDose(
+  medicineId: string,
+  scheduledFor: string | null,
+  status: DoseStatus,
+): Promise<LogResult> {
+  const db = await getDb();
+  const med = await getMedicine(medicineId);
+  if (!med) throw new Error('Medicine not found');
+  const now = nowIso();
+  let lowStock: Medicine | null = null;
+  const log: DoseLog = {
+    id: newId(), profileId: med.profileId, medicineId, scheduledFor, status,
+    loggedAt: now, note: '', updatedAt: now, deletedAt: null,
+  };
+
+  await db.withTransactionAsync(async () => {
+    if (scheduledFor) {
+      const prev = await db.getFirstAsync<LogRow>(
+        'SELECT * FROM dose_logs WHERE medicine_id = ? AND scheduled_for = ? AND deleted_at IS NULL',
+        medicineId, scheduledFor,
+      );
+      if (prev) {
+        // Changing taken <-> skipped: give back or take stock accordingly.
+        if (prev.status === 'taken' && med.stock != null) med.stock += med.doseAmount;
+        await db.runAsync('UPDATE dose_logs SET deleted_at = ?, updated_at = ? WHERE id = ?', now, now, prev.id);
+      }
+      await db.runAsync('DELETE FROM snoozes WHERE medicine_id = ? AND scheduled_for = ?', medicineId, scheduledFor);
+    }
+    await db.runAsync(
+      `INSERT INTO dose_logs (id, profile_id, medicine_id, scheduled_for, status, logged_at, note, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      log.id, log.profileId, log.medicineId, log.scheduledFor, log.status, log.loggedAt, log.note, log.updatedAt,
+    );
+    if (med.stock != null) {
+      const stored = (await getMedicine(medicineId))?.stock ?? med.stock;
+      const base = med.stock; // after any give-back above
+      const after = status === 'taken' ? Math.max(0, base - med.doseAmount) : base;
+      if (after !== stored) {
+        await db.runAsync('UPDATE medicines SET stock = ?, updated_at = ? WHERE id = ?', after, now, medicineId);
+      }
+      // Warn once, when this dose crosses the refill level.
+      if (status === 'taken' && med.refillAt != null && after <= med.refillAt && stored > med.refillAt) {
+        lowStock = { ...med, stock: after };
+      }
+    }
+  });
+  emitDataChanged();
+  return { log, lowStock };
+}
+
+/** Undo a logged dose: removes the log and gives the stock back if it was taken. */
+export async function undoDose(logId: string): Promise<void> {
+  const db = await getDb();
+  const now = nowIso();
+  const row = await db.getFirstAsync<LogRow>('SELECT * FROM dose_logs WHERE id = ?', logId);
+  if (!row || row.deleted_at) return;
+  await db.withTransactionAsync(async () => {
+    await db.runAsync('UPDATE dose_logs SET deleted_at = ?, updated_at = ? WHERE id = ?', now, now, logId);
+    if (row.status === 'taken') {
+      await db.runAsync(
+        'UPDATE medicines SET stock = stock + dose_amount, updated_at = ? WHERE id = ? AND stock IS NOT NULL',
+        now, row.medicine_id,
+      );
+    }
+  });
+  emitDataChanged();
+}
+
+/* ---------------- snoozes ---------------- */
+
+export async function listSnoozes(): Promise<Snooze[]> {
+  const db = await getDb();
+  return db.getAllAsync<Snooze>('SELECT medicine_id AS medicineId, scheduled_for AS scheduledFor, until FROM snoozes');
+}
+
+export async function snoozeDose(medicineId: string, scheduledFor: string, minutes: number): Promise<Date> {
+  const db = await getDb();
+  const until = new Date(Date.now() + minutes * 60_000);
+  await db.runAsync(
+    `INSERT INTO snoozes (medicine_id, scheduled_for, until) VALUES (?, ?, ?)
+     ON CONFLICT(medicine_id, scheduled_for) DO UPDATE SET until = excluded.until`,
+    medicineId, scheduledFor, until.toISOString(),
+  );
+  emitDataChanged();
+  return until;
+}
+
+export async function clearOldSnoozes(): Promise<void> {
+  const db = await getDb();
+  const cutoff = new Date(Date.now() - 24 * 3600_000).toISOString();
+  await db.runAsync('DELETE FROM snoozes WHERE until < ?', cutoff);
+}
+
+/* ---------------- sync helpers ---------------- */
+
+export interface ChangeSet {
+  profiles: Profile[];
+  medicines: Medicine[];
+  doseLogs: DoseLog[];
+}
+
+/** Every row (including soft-deleted ones) changed after `sinceIso` (or all rows when null). */
+export async function changesSince(sinceIso: string | null): Promise<ChangeSet> {
+  const db = await getDb();
+  const since = sinceIso ?? '';
+  const [p, m, l] = await Promise.all([
+    db.getAllAsync<ProfileRow>('SELECT * FROM profiles WHERE updated_at > ?', since),
+    db.getAllAsync<MedicineRow>('SELECT * FROM medicines WHERE updated_at > ?', since),
+    db.getAllAsync<LogRow>('SELECT * FROM dose_logs WHERE updated_at > ?', since),
+  ]);
+  return { profiles: p.map(toProfile), medicines: m.map(toMedicine), doseLogs: l.map(toLog) };
+}
+
+/** Applies rows from the server. Last write wins on updatedAt. */
+export async function applyServerChanges(c: ChangeSet): Promise<void> {
+  const db = await getDb();
+  await db.withTransactionAsync(async () => {
+    for (const p of c.profiles) {
+      await db.runAsync(
+        `INSERT INTO profiles (id, name, relation, color, created_at, updated_at, deleted_at) VALUES (?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(id) DO UPDATE SET name = excluded.name, relation = excluded.relation, color = excluded.color,
+           updated_at = excluded.updated_at, deleted_at = excluded.deleted_at
+         WHERE excluded.updated_at > profiles.updated_at`,
+        p.id, p.name, p.relation, p.color, p.createdAt, p.updatedAt, p.deletedAt,
+      );
+    }
+    for (const m of c.medicines) {
+      await db.runAsync(
+        `INSERT INTO medicines (profile_id, name, form, dose_amount, dose_unit, strength, food, notes, color, frequency,
+          times, weekdays, interval_days, start_date, end_date, stock, refill_at, paused, updated_at, id, created_at, deleted_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(id) DO UPDATE SET profile_id = excluded.profile_id, name = excluded.name, form = excluded.form,
+           dose_amount = excluded.dose_amount, dose_unit = excluded.dose_unit, strength = excluded.strength,
+           food = excluded.food, notes = excluded.notes, color = excluded.color, frequency = excluded.frequency,
+           times = excluded.times, weekdays = excluded.weekdays, interval_days = excluded.interval_days,
+           start_date = excluded.start_date, end_date = excluded.end_date, stock = excluded.stock,
+           refill_at = excluded.refill_at, paused = excluded.paused, updated_at = excluded.updated_at,
+           deleted_at = excluded.deleted_at
+         WHERE excluded.updated_at > medicines.updated_at`,
+        ...medicineParams(m), m.id, m.createdAt, m.deletedAt,
+      );
+    }
+    for (const l of c.doseLogs) {
+      // Two devices can log the same dose slot with different ids: keep the newest one.
+      if (l.scheduledFor && !l.deletedAt) {
+        const clash = await db.getFirstAsync<LogRow>(
+          'SELECT * FROM dose_logs WHERE medicine_id = ? AND scheduled_for = ? AND deleted_at IS NULL AND id <> ?',
+          l.medicineId, l.scheduledFor, l.id,
+        );
+        if (clash) {
+          if (clash.updated_at >= l.updatedAt) continue;
+          await db.runAsync('UPDATE dose_logs SET deleted_at = ?, updated_at = ? WHERE id = ?', l.updatedAt, l.updatedAt, clash.id);
+        }
+      }
+      await db.runAsync(
+        `INSERT INTO dose_logs (id, profile_id, medicine_id, scheduled_for, status, logged_at, note, updated_at, deleted_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(id) DO UPDATE SET status = excluded.status, note = excluded.note,
+           updated_at = excluded.updated_at, deleted_at = excluded.deleted_at
+         WHERE excluded.updated_at > dose_logs.updated_at`,
+        l.id, l.profileId, l.medicineId, l.scheduledFor, l.status, l.loggedAt, l.note, l.updatedAt, l.deletedAt,
+      );
+    }
+  });
+  emitDataChanged();
+}
