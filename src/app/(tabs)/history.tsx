@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Alert, Text, View } from 'react-native';
 
-import { listLogs, listMedicines } from '@/db/repo';
+import { listAppointments, listLogs, listMedicines, listVitals } from '@/db/repo';
 import { adherence } from '@/domain/adherence';
 import { addDays, formatDay, parseDateKey, startOfDay, weekdayShort, isoWeekday } from '@/domain/time';
 import { reportHtml, shareReport } from '@/report/report';
@@ -32,11 +32,14 @@ export default function History() {
     setExporting(true);
     try {
       // Include deleted medicines' past doses too, so the record is complete.
-      const [allMeds, logs] = await Promise.all([
+      const from = startOfDay(addDays(new Date(), -(range - 1))).toISOString();
+      const [allMeds, logs, vitals, appts] = await Promise.all([
         listMedicines(profile.id),
-        listLogs(startOfDay(addDays(new Date(), -(range - 1))).toISOString(), profile.id),
+        listLogs(from, profile.id),
+        listVitals(profile.id, from),
+        listAppointments(profile.id),
       ]);
-      const html = reportHtml(profile, allMeds, logs, new Date(), range, settings.missedAfterMinutes);
+      const html = reportHtml(profile, allMeds, logs, new Date(), range, settings.missedAfterMinutes, vitals, appts);
       await shareReport(html, `Medicine record for ${profile.name}`);
     } catch (e) {
       Alert.alert('Could not make the report', e instanceof Error ? e.message : String(e));

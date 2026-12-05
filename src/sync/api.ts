@@ -2,6 +2,8 @@
 // The app works fully without it; sync only runs when the user signs in.
 
 import type { DoseLog, Medicine, Profile } from '@/domain/types';
+import type { Vital } from '@/domain/vitals';
+import type { Appointment } from '@/domain/appointments';
 
 export interface User {
   id: string;
@@ -18,6 +20,8 @@ export interface SyncPayload {
   profiles: Profile[];
   medicines: Medicine[];
   doseLogs: DoseLog[];
+  vitals?: Vital[];
+  appointments?: Appointment[];
 }
 
 export interface PullResponse extends SyncPayload {
@@ -26,7 +30,7 @@ export interface PullResponse extends SyncPayload {
 
 export interface PushResponse {
   serverTime: string;
-  accepted: { profiles: number; medicines: number; doseLogs: number };
+  accepted: { profiles: number; medicines: number; doseLogs: number; vitals?: number; appointments?: number };
 }
 
 export class ApiError extends Error {

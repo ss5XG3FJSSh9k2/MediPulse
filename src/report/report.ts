@@ -7,7 +7,9 @@ import { adherence } from '@/domain/adherence';
 import { ageFrom } from '@/domain/health';
 import { scheduleSummary } from '@/domain/schedule';
 import type { DoseLog, Medicine, Profile } from '@/domain/types';
-import { formatDay, formatTime12, parseDateKey } from '@/domain/time';
+import { formatDay, formatTime12, parseDateKey, parseSlot } from '@/domain/time';
+import { classifyVital, formatVital, vitalStats, VITALS, type Vital } from '@/domain/vitals';
+import { upcomingAppointments, type Appointment } from '@/domain/appointments';
 import { doseLabel, foodLabel } from '@/ui/labels';
 
 function esc(s: string): string {
@@ -29,6 +31,35 @@ function healthHtml(p: Profile, now: Date): string {
     .join('')}</table>`;
 }
 
+function vitalsHtml(vitals: Vital[]): string {
+  const rows = VITALS.map((m) => {
+    const list = vitals.filter((v) => v.kind === m.kind && !v.deletedAt).sort((a, b) => b.takenAt.localeCompare(a.takenAt));
+    if (!list.length) return '';
+    const s = vitalStats(list);
+    const latest = list[0];
+    const flagged = list.filter((v) => classifyVital(v) !== 'normal').length;
+    const avg = m.kind === 'bp' ? `${Math.round(s.avg1 ?? 0)}/${Math.round(s.avg2 ?? 0)}` : String(s.avg1);
+    return `<tr><td><b>${esc(m.label)}</b></td><td>${esc(formatVital(latest))} ${esc(m.unit)}<br><span class="muted">${esc(
+      formatDay(new Date(latest.takenAt)),
+    )}</span></td><td class="num">${esc(avg)}</td><td class="num">${s.min1} – ${s.max1}</td><td class="num">${s.count}</td><td class="num">${flagged}</td></tr>`;
+  }).join('');
+  if (!rows) return '';
+  return `<h2>Vitals</h2><table><tr><th>Measure</th><th>Latest</th><th class="num">Average</th><th class="num">Range</th><th class="num">Readings</th><th class="num">Outside usual range</th></tr>${rows}</table>`;
+}
+
+function appointmentsHtml(list: Appointment[], now: Date): string {
+  const next = upcomingAppointments(list, now).slice(0, 5);
+  if (!next.length) return '';
+  return `<h2>Upcoming appointments</h2><table>${next
+    .map(
+      (a) =>
+        `<tr><td>${esc(formatDay(parseSlot(a.at)))}, ${esc(formatTime12(a.at.slice(11)))}</td><td><b>${esc(a.title)}</b>${
+          a.doctor ? ` · ${esc(a.doctor)}` : ''
+        }${a.place ? ` · ${esc(a.place)}` : ''}</td></tr>`,
+    )
+    .join('')}</table>`;
+}
+
 export function reportHtml(
   profile: Profile,
   meds: Medicine[],
@@ -36,6 +67,8 @@ export function reportHtml(
   now: Date,
   days: number,
   missedAfterMinutes: number,
+  vitals: Vital[] = [],
+  appointments: Appointment[] = [],
 ): string {
   const r = adherence(meds, logs, now, days, missedAfterMinutes);
   const byId = new Map(r.byMedicine.map((m) => [m.medicineId, m]));
@@ -102,6 +135,8 @@ export function reportHtml(
     <div class="card"><div class="muted">Current streak</div><div class="big">${r.streakDays} day${r.streakDays === 1 ? '' : 's'}</div></div>
   </div>
   ${healthHtml(profile, now)}
+  ${vitalsHtml(vitals)}
+  ${appointmentsHtml(appointments, now)}
   <h2>Medicines</h2>
   <table><tr><th>Medicine</th><th>Dose</th><th>Schedule</th><th class="num">Taken</th><th class="num">Skipped</th><th class="num">Missed</th><th class="num">Adherence</th></tr>${medRows}</table>
   ${prnRows ? `<h2>Taken when needed</h2><table><tr><th>Medicine</th><th class="num">Times</th></tr>${prnRows}</table>` : ''}

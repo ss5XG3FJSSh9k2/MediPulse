@@ -206,6 +206,35 @@ components:
         note: { type: string }
         updatedAt: { type: string, format: date-time }
         deletedAt: { type: string, format: date-time, nullable: true }
+    Vital:
+      type: object
+      required: [id, profileId, kind, value1, takenAt, updatedAt]
+      properties:
+        id: { type: string, format: uuid }
+        profileId: { type: string, format: uuid }
+        kind: { type: string, enum: [bp, sugar, weight, pulse, spo2, temp] }
+        value1: { type: number, description: 'systolic mmHg, sugar mg/dL, weight kg, pulse bpm, SpO2 %, temperature °F' }
+        value2: { type: number, nullable: true, description: 'diastolic mmHg (bp only)' }
+        context: { type: string, enum: ['', fasting, after_meal, random], description: 'sugar only' }
+        takenAt: { type: string, format: date-time }
+        note: { type: string, maxLength: 200 }
+        updatedAt: { type: string, format: date-time }
+        deletedAt: { type: string, format: date-time, nullable: true }
+    Appointment:
+      type: object
+      required: [id, profileId, title, at, createdAt, updatedAt]
+      properties:
+        id: { type: string, format: uuid }
+        profileId: { type: string, format: uuid }
+        title: { type: string, maxLength: 80 }
+        doctor: { type: string, maxLength: 80 }
+        place: { type: string, maxLength: 120 }
+        at: { type: string, example: '2026-12-10T10:00', description: 'local time' }
+        notes: { type: string, maxLength: 1000 }
+        done: { type: boolean }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+        deletedAt: { type: string, format: date-time, nullable: true }
     SyncPayload:
       type: object
       required: [profiles, medicines, doseLogs]
@@ -213,6 +242,8 @@ components:
         profiles: { type: array, items: { $ref: '#/components/schemas/Profile' } }
         medicines: { type: array, items: { $ref: '#/components/schemas/Medicine' } }
         doseLogs: { type: array, items: { $ref: '#/components/schemas/DoseLog' } }
+        vitals: { type: array, items: { $ref: '#/components/schemas/Vital' } }
+        appointments: { type: array, items: { $ref: '#/components/schemas/Appointment' } }
     PullResponse:
       allOf:
         - $ref: '#/components/schemas/SyncPayload'
@@ -230,6 +261,8 @@ components:
             profiles: { type: integer }
             medicines: { type: integer }
             doseLogs: { type: integer }
+            vitals: { type: integer }
+            appointments: { type: integer }
     AdherenceSummary:
       type: object
       properties:

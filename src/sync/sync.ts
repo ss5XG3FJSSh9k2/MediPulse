@@ -19,12 +19,14 @@ export function syncNow(): Promise<SyncResult> {
 
     // 1. Send everything changed here since the last sync.
     const local = await changesSince(s.lastSyncAt);
-    const pushed = local.profiles.length + local.medicines.length + local.doseLogs.length;
+    const pushed =
+      local.profiles.length + local.medicines.length + local.doseLogs.length + (local.vitals?.length ?? 0) + (local.appointments?.length ?? 0);
     if (pushed > 0) await api.push(s.serverUrl, s.authToken, local);
 
     // 2. Bring in what changed elsewhere (our own rows come back too and are ignored as not newer).
     const remote = await api.pull(s.serverUrl, s.authToken, s.lastSyncAt);
-    const pulled = remote.profiles.length + remote.medicines.length + remote.doseLogs.length;
+    const pulled =
+      remote.profiles.length + remote.medicines.length + remote.doseLogs.length + (remote.vitals?.length ?? 0) + (remote.appointments?.length ?? 0);
     if (pulled > 0) await applyServerChanges(remote);
 
     await updateSettings({ lastSyncAt: remote.serverTime });

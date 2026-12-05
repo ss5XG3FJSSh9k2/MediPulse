@@ -1,6 +1,8 @@
 // User-facing words for enums.
 
 import type { FoodInstruction, Frequency, Medicine, MedicineForm, OccurrenceState } from '@/domain/types';
+import type { VitalFlag } from '@/domain/vitals';
+import { colors } from './theme';
 
 export const FORMS: { value: MedicineForm; label: string; unit: string }[] = [
   { value: 'tablet', label: 'Tablet', unit: 'tablet' },
@@ -61,4 +63,11 @@ export const STATE_LABEL: Record<OccurrenceState, string> = {
   taken: 'Taken',
   skipped: 'Skipped',
   missed: 'Missed',
+};
+
+export const FLAG_COLORS: Record<VitalFlag, { fg: string; bg: string }> = {
+  normal: { fg: colors.taken, bg: colors.takenSoft },
+  borderline: { fg: colors.due, bg: colors.dueSoft },
+  high: { fg: colors.missed, bg: colors.missedSoft },
+  low: { fg: colors.missed, bg: colors.missedSoft },
 };

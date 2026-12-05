@@ -7,7 +7,8 @@ import * as Haptics from 'expo-haptics';
 import { logDose, snoozeDose, undoDose } from '@/db/repo';
 import { indexLogs, isLowStock, occurrencesOnDay, occurrenceState } from '@/domain/schedule';
 import type { DoseLog, DoseOccurrence, Medicine, OccurrenceState } from '@/domain/types';
-import { dateKey, formatDay, formatTime12, timeOf } from '@/domain/time';
+import { addDays, dateKey, formatDay, formatTime12, parseSlot, timeOf } from '@/domain/time';
+import { upcomingAppointments } from '@/domain/appointments';
 import { notifyLowStock } from '@/notify/reminders';
 import { useAppData } from '@/state/useData';
 import { Button, Card, Dot, Empty, Pill, Screen, SectionLabel } from '@/ui/components';
@@ -50,7 +51,9 @@ export default function Today() {
     const low = medicines.filter((m) => !m.paused && isLowStock(m));
     const done = items.filter((i) => i.state === 'taken').length;
     const nextUp = items.find((i) => i.state === 'due' || i.state === 'upcoming');
-    return { items, medById, asNeeded, prnToday, low, done, nextUp };
+    const tomorrow = dateKey(addDays(now, 1));
+    const soonAppt = upcomingAppointments(data.appointments, now).find((a) => a.at.slice(0, 10) <= tomorrow) ?? null;
+    return { items, medById, asNeeded, prnToday, low, done, nextUp, soonAppt };
   }, [data]);
 
   if (!data || !view) return <Screen>{null}</Screen>;
@@ -143,6 +146,19 @@ export default function Today() {
               <Text style={styles.progressSub}>All done for today.</Text>
             ) : null}
           </Card>
+
+          {view.soonAppt ? (
+            <Card onPress={() => router.push(`/appointment/edit?id=${view.soonAppt?.id}`)} style={{ backgroundColor: colors.primarySoft, borderColor: '#BFE3DC' }}>
+              <View style={{ flexDirection: 'row', gap: space.md, alignItems: 'center' }}>
+                <Ionicons name="calendar-outline" size={22} color={colors.primary} />
+                <Text style={[type.body, { flex: 1 }]}>
+                  {dateKey(parseSlot(view.soonAppt.at)) === dateKey(now) ? 'Today' : 'Tomorrow'} at {formatTime12(view.soonAppt.at.slice(11))}:{' '}
+                  {view.soonAppt.title}
+                  {view.soonAppt.doctor ? ` with ${view.soonAppt.doctor}` : ''}
+                </Text>
+              </View>
+            </Card>
+          ) : null}
 
           {view.low.length > 0 ? (
             <Card style={{ backgroundColor: colors.dueSoft, borderColor: '#F3D9B5' }} onPress={() => router.push(`/medicine/${view.low[0].id}`)}>

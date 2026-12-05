@@ -104,6 +104,41 @@ CREATE TABLE dose_logs (
   INDEX (user_id, server_updated_at),
   INDEX (profile_id, logged_at)
 );
+
+CREATE TABLE vitals (
+  id CHAR(36) PRIMARY KEY,
+  user_id CHAR(36) NOT NULL,
+  profile_id CHAR(36) NOT NULL,
+  kind VARCHAR(10) NOT NULL,          -- bp | sugar | weight | pulse | spo2 | temp
+  value1 DECIMAL(7,2) NOT NULL,
+  value2 DECIMAL(7,2) NULL,           -- diastolic for bp
+  context VARCHAR(12) NOT NULL DEFAULT '',
+  taken_at DATETIME(3) NOT NULL,
+  note VARCHAR(200) NOT NULL DEFAULT '',
+  updated_at DATETIME(3) NOT NULL,
+  deleted_at DATETIME(3) NULL,
+  server_updated_at DATETIME(3) NOT NULL,
+  FOREIGN KEY (user_id) REFERENCES users(id),
+  INDEX (user_id, server_updated_at)
+);
+
+CREATE TABLE appointments (
+  id CHAR(36) PRIMARY KEY,
+  user_id CHAR(36) NOT NULL,
+  profile_id CHAR(36) NOT NULL,
+  title VARCHAR(80) NOT NULL,
+  doctor VARCHAR(80) NOT NULL DEFAULT '',
+  place VARCHAR(120) NOT NULL DEFAULT '',
+  at CHAR(16) NOT NULL,               -- local "YYYY-MM-DDTHH:MM"
+  notes TEXT NOT NULL,
+  done BOOLEAN NOT NULL DEFAULT FALSE,
+  created_at DATETIME(3) NOT NULL,
+  updated_at DATETIME(3) NOT NULL,
+  deleted_at DATETIME(3) NULL,
+  server_updated_at DATETIME(3) NOT NULL,
+  FOREIGN KEY (user_id) REFERENCES users(id),
+  INDEX (user_id, server_updated_at)
+);
 ```
 
 Every row has `user_id`. **Every query filters by the signed-in user's id.** A user must never see or change another user's rows. Return 404 (not 403) for an id that isn't theirs.
@@ -129,14 +164,14 @@ The last four aren't needed by the app yet. They make the API useful on its own 
 
 ### Sync rules (the important part)
 
-POST `/api/sync` gets `{profiles:[], medicines:[], doseLogs:[]}`. For each row:
+POST `/api/sync` gets `{profiles:[], medicines:[], doseLogs:[], vitals:[], appointments:[]}` (the last two can be missing from older app versions). For each row:
 
 1. If the id exists **and belongs to another user**, skip it and don't count it.
 2. If the id doesn't exist, insert it with `user_id` = the current user and `server_updated_at` = now.
 3. If it exists, update it **only when the incoming `updatedAt` is newer** than the stored `updated_at`. That's "last write wins". Then set `server_updated_at` = now.
 4. A row with `deletedAt` set is a delete. Store it like any update. Never hard-delete, or other phones won't learn about the delete.
 5. **dose_logs:** if a live log already exists for the same `medicine_id` + `scheduled_for` with a different id, keep the one with the newer `updatedAt` and soft-delete the other. This is two phones marking the same dose.
-6. Do it all in **one transaction**. Respond with `{serverTime, accepted:{profiles, medicines, doseLogs}}`.
+6. Do it all in **one transaction**. Respond with `{serverTime, accepted:{profiles, medicines, doseLogs, vitals, appointments}}`.
 
 GET `/api/sync?since=T` returns rows with `server_updated_at > T`. `serverTime` is the server's current time **taken before the query runs**, so nothing is missed. The app saves `serverTime` and sends it as `since` next time.
 

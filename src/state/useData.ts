@@ -5,7 +5,8 @@ import { AppState } from 'react-native';
 import { useFocusEffect } from 'expo-router';
 
 import { onDataChanged } from './events';
-import { getSettings, listLogs, listMedicines, listProfiles } from '@/db/repo';
+import { getSettings, listAppointments, listLogs, listMedicines, listProfiles } from '@/db/repo';
+import type { Appointment } from '@/domain/appointments';
 import type { DoseLog, Medicine, Profile, Settings } from '@/domain/types';
 import { addDays, startOfDay } from '@/domain/time';
 
@@ -15,6 +16,7 @@ export interface AppData {
   profile: Profile | null; // the active profile
   medicines: Medicine[]; // of the active profile
   logs: DoseLog[]; // of the active profile, last `days` days
+  appointments: Appointment[]; // of the active profile
   now: Date;
 }
 
@@ -27,14 +29,15 @@ export function useAppData(days = 2): { data: AppData | null; reload: () => void
     try {
       const [settings, profiles] = await Promise.all([getSettings(), listProfiles()]);
       const profile = profiles.find((p) => p.id === settings.activeProfileId) ?? profiles[0] ?? null;
-      const [medicines, logs] = profile
+      const [medicines, logs, appointments] = profile
         ? await Promise.all([
             listMedicines(profile.id),
             listLogs(startOfDay(addDays(new Date(), -(days - 1))).toISOString(), profile.id),
+            listAppointments(profile.id),
           ])
-        : [[], []];
+        : [[], [], []];
       if (alive.current) {
-        setData({ settings, profiles, profile, medicines, logs, now: new Date() });
+        setData({ settings, profiles, profile, medicines, logs, appointments, now: new Date() });
         setError(null);
       }
     } catch (e) {

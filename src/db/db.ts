@@ -78,6 +78,36 @@ const MIGRATIONS: string[] = [
   ALTER TABLE profiles ADD COLUMN emergency_phone TEXT NOT NULL DEFAULT '';
   ALTER TABLE profiles ADD COLUMN health_notes TEXT NOT NULL DEFAULT '';
   `,
+  // v3: vitals log and doctor appointments
+  `
+  CREATE TABLE IF NOT EXISTS vitals (
+    id TEXT PRIMARY KEY NOT NULL,
+    profile_id TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    value1 REAL NOT NULL,
+    value2 REAL,
+    context TEXT NOT NULL DEFAULT '',
+    taken_at TEXT NOT NULL,
+    note TEXT NOT NULL DEFAULT '',
+    updated_at TEXT NOT NULL,
+    deleted_at TEXT
+  );
+  CREATE INDEX IF NOT EXISTS idx_vitals_profile ON vitals(profile_id, kind, taken_at);
+  CREATE TABLE IF NOT EXISTS appointments (
+    id TEXT PRIMARY KEY NOT NULL,
+    profile_id TEXT NOT NULL,
+    title TEXT NOT NULL,
+    doctor TEXT NOT NULL DEFAULT '',
+    place TEXT NOT NULL DEFAULT '',
+    at TEXT NOT NULL,
+    notes TEXT NOT NULL DEFAULT '',
+    done INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    deleted_at TEXT
+  );
+  CREATE INDEX IF NOT EXISTS idx_appts_profile ON appointments(profile_id, at);
+  `,
 ];
 
 async function migrate(db: SQLite.SQLiteDatabase): Promise<void> {

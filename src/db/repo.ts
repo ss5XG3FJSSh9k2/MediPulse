@@ -7,6 +7,9 @@ import { DEFAULT_SETTINGS, EMPTY_HEALTH } from '@/domain/types';
 import type { MedicineDraft } from '@/domain/validate';
 import type { Snooze } from '@/domain/reminderPlan';
 import { nowIso, sortTimes } from '@/domain/time';
+import { validRoutine } from '@/domain/routine';
+import type { Vital } from '@/domain/vitals';
+import type { Appointment } from '@/domain/appointments';
 import { emitDataChanged } from '@/state/events';
 
 /* ---------------- row mapping ---------------- */
@@ -114,6 +117,7 @@ export async function getSettings(): Promise<Settings> {
       // ignore a corrupt value, keep the default
     }
   }
+  s.routine = validRoutine(s.routine);
   return s;
 }
 
@@ -188,6 +192,8 @@ export async function deleteProfile(id: string): Promise<void> {
     await db.runAsync('UPDATE profiles SET deleted_at = ?, updated_at = ? WHERE id = ?', now, now, id);
     await db.runAsync('UPDATE medicines SET deleted_at = ?, updated_at = ? WHERE profile_id = ? AND deleted_at IS NULL', now, now, id);
     await db.runAsync('UPDATE dose_logs SET deleted_at = ?, updated_at = ? WHERE profile_id = ? AND deleted_at IS NULL', now, now, id);
+    await db.runAsync('UPDATE vitals SET deleted_at = ?, updated_at = ? WHERE profile_id = ? AND deleted_at IS NULL', now, now, id);
+    await db.runAsync('UPDATE appointments SET deleted_at = ?, updated_at = ? WHERE profile_id = ? AND deleted_at IS NULL', now, now, id);
     await db.runAsync('DELETE FROM snoozes WHERE medicine_id IN (SELECT id FROM medicines WHERE profile_id = ?)', id);
   });
   emitDataChanged();
@@ -405,18 +411,28 @@ export interface ChangeSet {
   profiles: Profile[];
   medicines: Medicine[];
   doseLogs: DoseLog[];
+  vitals?: Vital[];
+  appointments?: Appointment[];
 }
 
 /** Every row (including soft-deleted ones) changed after `sinceIso` (or all rows when null). */
 export async function changesSince(sinceIso: string | null): Promise<ChangeSet> {
   const db = await getDb();
   const since = sinceIso ?? '';
-  const [p, m, l] = await Promise.all([
+  const [p, m, l, v, a] = await Promise.all([
     db.getAllAsync<ProfileRow>('SELECT * FROM profiles WHERE updated_at > ?', since),
     db.getAllAsync<MedicineRow>('SELECT * FROM medicines WHERE updated_at > ?', since),
     db.getAllAsync<LogRow>('SELECT * FROM dose_logs WHERE updated_at > ?', since),
+    db.getAllAsync<VitalRow>('SELECT * FROM vitals WHERE updated_at > ?', since),
+    db.getAllAsync<AppointmentRow>('SELECT * FROM appointments WHERE updated_at > ?', since),
   ]);
-  return { profiles: p.map(toProfile), medicines: m.map(toMedicine), doseLogs: l.map(toLog) };
+  return {
+    profiles: p.map(toProfile),
+    medicines: m.map(toMedicine),
+    doseLogs: l.map(toLog),
+    vitals: v.map(toVital),
+    appointments: a.map(toAppointment),
+  };
 }
 
 /** Applies rows from the server. Last write wins on updatedAt. */
@@ -475,6 +491,135 @@ export async function applyServerChanges(c: ChangeSet): Promise<void> {
         l.id, l.profileId, l.medicineId, l.scheduledFor, l.status, l.loggedAt, l.note, l.updatedAt, l.deletedAt,
       );
     }
+    for (const v of c.vitals ?? []) {
+      await db.runAsync(
+        `INSERT INTO vitals (id, profile_id, kind, value1, value2, context, taken_at, note, updated_at, deleted_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(id) DO UPDATE SET kind = excluded.kind, value1 = excluded.value1, value2 = excluded.value2,
+           context = excluded.context, taken_at = excluded.taken_at, note = excluded.note,
+           updated_at = excluded.updated_at, deleted_at = excluded.deleted_at
+         WHERE excluded.updated_at > vitals.updated_at`,
+        v.id, v.profileId, v.kind, v.value1, v.value2 ?? null, v.context ?? '', v.takenAt, v.note ?? '', v.updatedAt, v.deletedAt ?? null,
+      );
+    }
+    for (const a of c.appointments ?? []) {
+      await db.runAsync(
+        `INSERT INTO appointments (id, profile_id, title, doctor, place, at, notes, done, created_at, updated_at, deleted_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(id) DO UPDATE SET profile_id = excluded.profile_id, title = excluded.title, doctor = excluded.doctor,
+           place = excluded.place, at = excluded.at, notes = excluded.notes, done = excluded.done,
+           updated_at = excluded.updated_at, deleted_at = excluded.deleted_at
+         WHERE excluded.updated_at > appointments.updated_at`,
+        a.id, a.profileId, a.title, a.doctor ?? '', a.place ?? '', a.at, a.notes ?? '', a.done ? 1 : 0, a.createdAt, a.updatedAt,
+        a.deletedAt ?? null,
+      );
+    }
   });
+  emitDataChanged();
+}
+
+/* ---------------- vitals ---------------- */
+
+type VitalRow = {
+  id: string; profile_id: string; kind: string; value1: number; value2: number | null; context: string;
+  taken_at: string; note: string; updated_at: string; deleted_at: string | null;
+};
+
+export function toVital(r: VitalRow): Vital {
+  return {
+    id: r.id, profileId: r.profile_id, kind: r.kind as Vital['kind'], value1: r.value1, value2: r.value2,
+    context: (r.context ?? '') as Vital['context'], takenAt: r.taken_at, note: r.note ?? '',
+    updatedAt: r.updated_at, deletedAt: r.deleted_at,
+  };
+}
+
+export async function listVitals(profileId: string, fromIso?: string): Promise<Vital[]> {
+  const db = await getDb();
+  const rows = await db.getAllAsync<VitalRow>(
+    'SELECT * FROM vitals WHERE deleted_at IS NULL AND profile_id = ? AND taken_at >= ? ORDER BY taken_at DESC',
+    profileId, fromIso ?? '',
+  );
+  return rows.map(toVital);
+}
+
+export async function addVital(v: Omit<Vital, 'id' | 'updatedAt' | 'deletedAt'>): Promise<Vital> {
+  const db = await getDb();
+  const full: Vital = { ...v, id: newId(), updatedAt: nowIso(), deletedAt: null };
+  await db.runAsync(
+    `INSERT INTO vitals (id, profile_id, kind, value1, value2, context, taken_at, note, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    full.id, full.profileId, full.kind, full.value1, full.value2, full.context, full.takenAt, full.note.trim(), full.updatedAt,
+  );
+  emitDataChanged();
+  return full;
+}
+
+export async function deleteVital(id: string): Promise<void> {
+  const db = await getDb();
+  const now = nowIso();
+  await db.runAsync('UPDATE vitals SET deleted_at = ?, updated_at = ? WHERE id = ?', now, now, id);
+  emitDataChanged();
+}
+
+/* ---------------- appointments ---------------- */
+
+type AppointmentRow = {
+  id: string; profile_id: string; title: string; doctor: string; place: string; at: string; notes: string;
+  done: number; created_at: string; updated_at: string; deleted_at: string | null;
+};
+
+export function toAppointment(r: AppointmentRow): Appointment {
+  return {
+    id: r.id, profileId: r.profile_id, title: r.title, doctor: r.doctor, place: r.place, at: r.at, notes: r.notes,
+    done: r.done === 1, createdAt: r.created_at, updatedAt: r.updated_at, deletedAt: r.deleted_at,
+  };
+}
+
+export async function listAppointments(profileId?: string): Promise<Appointment[]> {
+  const db = await getDb();
+  const rows = profileId
+    ? await db.getAllAsync<AppointmentRow>('SELECT * FROM appointments WHERE deleted_at IS NULL AND profile_id = ? ORDER BY at', profileId)
+    : await db.getAllAsync<AppointmentRow>('SELECT * FROM appointments WHERE deleted_at IS NULL ORDER BY at');
+  return rows.map(toAppointment);
+}
+
+export async function getAppointment(id: string): Promise<Appointment | null> {
+  const db = await getDb();
+  const r = await db.getFirstAsync<AppointmentRow>('SELECT * FROM appointments WHERE id = ?', id);
+  return r ? toAppointment(r) : null;
+}
+
+export type AppointmentDraft = Pick<Appointment, 'profileId' | 'title' | 'doctor' | 'place' | 'at' | 'notes'>;
+
+export async function saveAppointment(id: string | null, d: AppointmentDraft): Promise<string> {
+  const db = await getDb();
+  const now = nowIso();
+  if (id) {
+    await db.runAsync(
+      'UPDATE appointments SET profile_id = ?, title = ?, doctor = ?, place = ?, at = ?, notes = ?, updated_at = ? WHERE id = ?',
+      d.profileId, d.title.trim(), d.doctor.trim(), d.place.trim(), d.at, d.notes.trim(), now, id,
+    );
+  } else {
+    id = newId();
+    await db.runAsync(
+      `INSERT INTO appointments (id, profile_id, title, doctor, place, at, notes, done, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?)`,
+      id, d.profileId, d.title.trim(), d.doctor.trim(), d.place.trim(), d.at, d.notes.trim(), now, now,
+    );
+  }
+  emitDataChanged();
+  return id;
+}
+
+export async function setAppointmentDone(id: string, done: boolean): Promise<void> {
+  const db = await getDb();
+  await db.runAsync('UPDATE appointments SET done = ?, updated_at = ? WHERE id = ?', done ? 1 : 0, nowIso(), id);
+  emitDataChanged();
+}
+
+export async function deleteAppointment(id: string): Promise<void> {
+  const db = await getDb();
+  const now = nowIso();
+  await db.runAsync('UPDATE appointments SET deleted_at = ?, updated_at = ? WHERE id = ?', now, now, id);
   emitDataChanged();
 }

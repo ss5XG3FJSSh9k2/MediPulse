@@ -180,3 +180,73 @@ test('health: age, lists and allergy matches', () => {
   assert.deepEqual(allergyMatches('Metformin', ['peanuts']), []);
   assert.deepEqual(allergyMatches('Iodine solution', ['Iodine']), ['Iodine']);
 });
+
+test('prescription shorthand', async () => {
+  const { parseShorthand, toShorthand, DEFAULT_ROUTINE } = await import('./routine');
+  const r = DEFAULT_ROUTINE;
+  assert.deepEqual(parseShorthand('1-0-1', r), { ok: true, times: ['08:00', '21:00'], doseAmount: 1 });
+  assert.deepEqual(parseShorthand('1 - 1 - 1', r), { ok: true, times: ['08:00', '13:00', '21:00'], doseAmount: 1 });
+  assert.deepEqual(parseShorthand('0-0-2', r), { ok: true, times: ['21:00'], doseAmount: 2 });
+  assert.deepEqual(parseShorthand('½-0-½', r), { ok: true, times: ['08:00', '21:00'], doseAmount: 0.5 });
+  assert.deepEqual(parseShorthand('1/2-0-1/2', r), { ok: true, times: ['08:00', '21:00'], doseAmount: 0.5 });
+  assert.deepEqual(parseShorthand('1-1-1-1', r), { ok: true, times: ['08:00', '13:00', '18:00', '21:00'], doseAmount: 1 });
+  assert.equal(parseShorthand('1-0-2', r).ok, false);
+  assert.equal(parseShorthand('0-0-0', r).ok, false);
+  assert.equal(parseShorthand('twice', r).ok, false);
+  assert.equal(toShorthand(['08:00', '21:00'], 1, r), '1-0-1');
+  assert.equal(toShorthand(['08:00', '18:00'], 1, r), '1-0-1-0');
+  assert.equal(toShorthand(['07:15'], 1, r), null);
+});
+
+test('vitals: validation, flags and stats', async () => {
+  const { validateVital, classifyVital, vitalStats, formatVital } = await import('./vitals');
+  assert.equal(validateVital('bp', 120, 80), null);
+  assert.ok(validateVital('bp', 80, 120));
+  assert.ok(validateVital('bp', 120, null));
+  assert.ok(validateVital('spo2', 120, null));
+  assert.equal(classifyVital({ kind: 'bp', value1: 118, value2: 76, context: '' }), 'normal');
+  assert.equal(classifyVital({ kind: 'bp', value1: 134, value2: 78, context: '' }), 'borderline');
+  assert.equal(classifyVital({ kind: 'bp', value1: 150, value2: 95, context: '' }), 'high');
+  assert.equal(classifyVital({ kind: 'sugar', value1: 110, value2: null, context: 'fasting' }), 'borderline');
+  assert.equal(classifyVital({ kind: 'sugar', value1: 150, value2: null, context: 'after_meal' }), 'borderline');
+  assert.equal(classifyVital({ kind: 'sugar', value1: 65, value2: null, context: 'random' }), 'low');
+  assert.equal(classifyVital({ kind: 'spo2', value1: 92, value2: null, context: '' }), 'borderline');
+  assert.equal(classifyVital({ kind: 'temp', value1: 101.2, value2: null, context: '' }), 'high');
+  assert.equal(formatVital({ kind: 'bp', value1: 120, value2: 80 }), '120/80');
+  assert.equal(formatVital({ kind: 'weight', value1: 68.25, value2: null }), '68.3');
+  const base = { profileId: 'p1', context: '' as const, takenAt: T, note: '', updatedAt: T, deletedAt: null };
+  const s = vitalStats([
+    { ...base, id: '1', kind: 'bp', value1: 120, value2: 80 },
+    { ...base, id: '2', kind: 'bp', value1: 140, value2: 90 },
+  ]);
+  assert.deepEqual(s, { count: 2, avg1: 130, avg2: 85, min1: 120, max1: 140 });
+});
+
+test('appointment reminders: evening before and 2 hours before', async () => {
+  const { planAppointmentReminders, upcomingAppointments } = await import('./appointments');
+  const a = { id: 'a1', profileId: 'p1', title: 'BP check', doctor: '', place: '', at: '2026-12-10T10:00', notes: '', done: false, createdAt: T, updatedAt: T, deletedAt: null };
+  const plan = planAppointmentReminders([a], parseSlot('2026-12-05T09:00'));
+  assert.deepEqual(plan.map((p) => [p.when, p.at.getDate(), p.at.getHours()]), [['day', 9, 19], ['soon', 10, 8]]);
+  assert.equal(planAppointmentReminders([a], parseSlot('2026-12-09T20:00')).length, 1); // evening already passed
+  assert.equal(planAppointmentReminders([{ ...a, done: true }], parseSlot('2026-12-05T09:00')).length, 0);
+  assert.equal(upcomingAppointments([a], parseSlot('2026-12-11T09:00')).length, 0);
+});
+
+test('backup round-trip and validation', async () => {
+  const { makeBackup, parseBackup } = await import('./backup');
+  const p = { ...profile, id: 'profile-0001' };
+  const m = { ...med(), id: 'medicine-0001', profileId: p.id };
+  const l = { ...log(m.id, '2026-12-02T08:00'), id: 'doselog-0001', profileId: p.id };
+  const orphan = { ...log('missing-med-1', '2026-12-02T08:00'), id: 'doselog-0002', profileId: p.id };
+  const file = makeBackup({ profiles: [p], medicines: [m], doseLogs: [l, orphan, { junk: true } as never], vitals: [], appointments: [] }, new Date(T));
+  const r = parseBackup(JSON.stringify(file));
+  assert.ok(r.ok);
+  if (r.ok) {
+    assert.equal(r.data.medicines.length, 1);
+    assert.equal(r.data.doseLogs.length, 1);
+    assert.equal(r.skipped, 2);
+  }
+  assert.equal(parseBackup('nope').ok, false);
+  assert.equal(parseBackup(JSON.stringify({ app: 'other', data: {} })).ok, false);
+  assert.equal(parseBackup(JSON.stringify({ ...file, version: 99 })).ok, false);
+});

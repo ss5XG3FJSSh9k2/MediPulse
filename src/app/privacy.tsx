@@ -8,7 +8,7 @@ const POINTS = [
   'Medic works without an account. Your medicines, reminders and history are stored only on this phone.',
   'Nothing is sent anywhere unless you turn on Account and sync. Then your data goes only to the server address you enter.',
   'No ads, no tracking, no analytics.',
-  'Reports you share are made on the phone. You choose who to send them to.',
+  'Reports and backup files you share are made on the phone. You choose where they go. They contain health information, so keep them private.',
   'Deleting a medicine or a person removes it from your reminders. Uninstalling Medic removes everything on this phone.',
   'Medic is a reminder tool. It does not give medical advice. Always follow your doctor or pharmacist.',
 ];

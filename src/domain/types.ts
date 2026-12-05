@@ -1,3 +1,5 @@
+import { DEFAULT_ROUTINE, type Routine } from './routine';
+
 // Core types shared by the app, the database and the sync client.
 // Times are local wall-clock times ("HH:MM"); dates are local "YYYY-MM-DD".
 
@@ -100,6 +102,7 @@ export interface Settings {
   lastSyncAt: string | null;
   onboarded: boolean;
   pinnedEmergencyProfileId: string | null;
+  routine: Routine;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -113,6 +116,7 @@ export const DEFAULT_SETTINGS: Settings = {
   lastSyncAt: null,
   onboarded: false,
   pinnedEmergencyProfileId: null,
+  routine: DEFAULT_ROUTINE,
 };
 
 /** One scheduled dose on the timeline (computed, not stored). */

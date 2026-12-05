@@ -6,6 +6,7 @@ import { Platform } from 'react-native';
 import * as Notifications from 'expo-notifications';
 
 import {
+  listAppointments,
   clearOldSnoozes,
   getMedicine,
   getSettings,
@@ -17,6 +18,7 @@ import {
   snoozeDose,
 } from '@/db/repo';
 import { parseReminderId, planReminders, type PlannedReminder } from '@/domain/reminderPlan';
+import { isAppointmentReminderId, planAppointmentReminders } from '@/domain/appointments';
 import type { Medicine, Profile } from '@/domain/types';
 import { addDays, formatTime12, parseSlot } from '@/domain/time';
 import { doseLabel, foodLabel } from '@/ui/labels';
@@ -159,18 +161,19 @@ export function rebuildReminders(): Promise<void> {
 async function rebuildOnce(): Promise<void> {
   if ((await getPermission()) !== 'granted') return;
   await clearOldSnoozes();
-  const [settings, profiles, meds, snoozes] = await Promise.all([
+  const [settings, profiles, meds, snoozes, appts] = await Promise.all([
     getSettings(),
     listProfiles(),
     listMedicines(),
     listSnoozes(),
+    listAppointments(),
   ]);
   const logs = await listLogs(addDays(new Date(), -1).toISOString());
-  const plan = planReminders(meds, profiles, logs, snoozes, settings, new Date());
+  const plan = planReminders(meds, profiles, logs, snoozes, settings, new Date()).slice(0, 48);
 
   const existing = await Notifications.getAllScheduledNotificationsAsync();
   for (const n of existing) {
-    if (parseReminderId(n.identifier)) {
+    if (parseReminderId(n.identifier) || isAppointmentReminderId(n.identifier)) {
       await Notifications.cancelScheduledNotificationAsync(n.identifier);
     }
   }
@@ -187,6 +190,33 @@ async function rebuildOnce(): Promise<void> {
 
   const medById = new Map(meds.map((m) => [m.id, m]));
   const profileById = new Map(profiles.map((p) => [p.id, p]));
+
+  // Appointments first: there are few of them and they must not be cut by the cap.
+  const apptById = new Map(appts.map((a) => [a.id, a]));
+  const apptPlan = planAppointmentReminders(
+    appts.filter((a) => profileById.has(a.profileId)),
+    new Date(),
+  ).slice(0, 10);
+  for (const r of apptPlan) {
+    const a = apptById.get(r.appointmentId);
+    if (!a) continue;
+    const who = profiles.length > 1 ? `${profileById.get(a.profileId)?.name ?? ''}: ` : '';
+    const time = formatTime12(a.at.slice(11));
+    const where = [a.doctor, a.place].filter(Boolean).join(', ');
+    try {
+      await Notifications.scheduleNotificationAsync({
+        identifier: r.id,
+        content: {
+          title: r.when === 'day' ? `${who}Tomorrow: ${a.title}` : `${who}${a.title} at ${time}`,
+          body: `${r.when === 'day' ? `At ${time}` : 'In 2 hours'}${where ? ` · ${where}` : ''}`,
+          data: { kind: 'appointment', url: `/appointment/edit?id=${a.id}` },
+        },
+        trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: r.at, channelId: DOSE_CHANNEL },
+      });
+    } catch (e) {
+      console.warn('Could not schedule appointment reminder', r.id, e);
+    }
+  }
   for (const p of plan) {
     const med = medById.get(p.medicineId);
     if (!med) continue;

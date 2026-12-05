@@ -14,7 +14,8 @@ import {
   type PermissionState,
 } from '@/notify/reminders';
 import { useAppData } from '@/state/useData';
-import { Button, Card, Chip, ChipRow, FieldLabel, Row, Screen, SectionLabel, Title } from '@/ui/components';
+import { Button, Card, Chip, ChipRow, FieldLabel, Row, Screen, SectionLabel, TimeButton, Title } from '@/ui/components';
+import { ROUTINE_LABELS, type Routine } from '@/domain/routine';
 import { colors, space, type } from '@/ui/theme';
 
 export default function SettingsScreen() {
@@ -81,6 +82,19 @@ export default function SettingsScreen() {
         ) : null}
       </Card>
 
+      <SectionLabel>Your day</SectionLabel>
+      <Card>
+        <Text style={[type.small, { marginBottom: space.md }]}>
+          Used for prescriptions written like 1-0-1. Changing these does not move medicines you already added.
+        </Text>
+        {(Object.keys(ROUTINE_LABELS) as (keyof Routine)[]).map((k) => (
+          <View key={k} style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: space.sm }}>
+            <Text style={type.body}>{ROUTINE_LABELS[k]}</Text>
+            <TimeButton value={settings.routine[k]} onChange={(t) => void updateSettings({ routine: { ...settings.routine, [k]: t } })} />
+          </View>
+        ))}
+      </Card>
+
       <SectionLabel>Reminders</SectionLabel>
       <Card>
         <FieldLabel>Snooze for</FieldLabel>
@@ -132,6 +146,7 @@ export default function SettingsScreen() {
           value={settings.authToken ? settings.accountEmail : 'Off'}
           onPress={() => router.push('/sync')}
         />
+        <Row icon="archive-outline" title="Backup and restore" onPress={() => router.push('/backup')} />
         <Row icon="shield-checkmark-outline" title="Privacy" onPress={() => router.push('/privacy')} />
       </Card>
 

@@ -26,6 +26,7 @@ export default function TabsLayout() {
     >
       <Tabs.Screen name="index" options={{ title: 'Today', tabBarIcon: icon('today-outline') }} />
       <Tabs.Screen name="medicines" options={{ title: 'Medicines', tabBarIcon: icon('medkit-outline') }} />
+      <Tabs.Screen name="health" options={{ title: 'Health', tabBarIcon: icon('heart-outline') }} />
       <Tabs.Screen name="history" options={{ title: 'History', tabBarIcon: icon('stats-chart-outline') }} />
       <Tabs.Screen name="settings" options={{ title: 'Settings', tabBarIcon: icon('settings-outline') }} />
     </Tabs>

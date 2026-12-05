@@ -16,6 +16,10 @@ Built with React Native + Expo. The optional sync server (Spring Boot + MySQL) i
 - **Health card (CareHub):** each person can have a birth date, blood group, allergies, conditions, doctor, emergency contact and notes.
 - **Emergency card:** one tap from Today (red cross) shows blood group, allergies, conditions, current medicines and call buttons. It can be **pinned to the lock screen** as an ongoing notification and shared as text.
 - **Allergy check:** when you add a medicine that might match a listed allergy (for example Augmentin and penicillin, or Brufen and NSAIDs), Medic warns you before saving. It's a safety net, not a complete check.
+- **Prescription shorthand:** tap `1-0-1`, `1-1-1`, `½-0-½` (or type it the way the doctor wrote it) and Medic sets the times from your own day (morning, afternoon, evening and night times are set in Settings).
+- **Vitals log:** blood pressure, blood sugar (fasting, after a meal or random), weight, pulse, SpO2 and temperature. Each reading is flagged when it's outside the usual range, and each measure has its own trend chart and averages.
+- **Appointments:** doctor visits and lab tests, with a reminder at 7 PM the day before and another 2 hours before. They show on Today and in the report.
+- **Backup and restore:** everything in one .json file to save to Drive or another phone. Restoring merges with what's already there and never wipes it.
 - **Doctor report:** a PDF of every medicine, dose counts and a day-by-day record, shared from the phone.
 - **Privacy:** no account needed, and nothing leaves the phone unless you turn on sync.
 - **Sync (optional):** sign in to a Medic server to back up and share between phones (last write wins).
@@ -52,13 +56,16 @@ npx expo export --platform android   # bundles the app, catches broken imports
 ```
 src/
   app/                 screens (Expo Router)
-    (tabs)/            Today, Medicines, History, Settings
+    (tabs)/            Today, Medicines, Health, History, Settings
     medicine/edit.tsx  add / edit form
     medicine/[id].tsx  medicine detail, stock, pause, delete
     profiles.tsx       family members
     health/[id].tsx    health card editor
     emergency/[id].tsx emergency card, call buttons, lock-screen pin
     sync.tsx           account and sync
+    vitals/            log a reading, history and chart per measure
+    appointment/, appointments.tsx   doctor visits
+    backup.tsx         backup to a file, restore
     welcome.tsx        first run
   domain/              pure TypeScript, unit-tested
     schedule.ts        medicines -> dose times, dose state (upcoming/due/taken/skipped/missed)
@@ -66,6 +73,10 @@ src/
     reminderPlan.ts    which notifications should exist right now
     validate.ts        form checks
     health.ts          age, allergy cross-check
+    routine.ts         1-0-1 prescription shorthand
+    vitals.ts          readings, ranges, stats
+    appointments.ts    appointment reminders
+    backup.ts          backup file format and checks
   db/                  SQLite (expo-sqlite): schema, migrations, all reads/writes
   notify/reminders.ts  schedules notifications from the plan, handles Taken/Snooze/Skip
   report/report.ts     HTML -> PDF report (expo-print) and sharing

@@ -106,6 +106,11 @@ export default function RootLayout() {
         <Stack.Screen name="privacy" options={{ title: 'Privacy' }} />
         <Stack.Screen name="health/[id]" options={{ title: 'Health card' }} />
         <Stack.Screen name="emergency/[id]" options={{ title: 'Emergency card' }} />
+        <Stack.Screen name="vitals/add" options={{ title: 'Log a reading', presentation: 'modal' }} />
+        <Stack.Screen name="vitals/[kind]" options={{ title: 'Vitals' }} />
+        <Stack.Screen name="appointment/edit" options={{ title: 'Appointment', presentation: 'modal' }} />
+        <Stack.Screen name="appointments" options={{ title: 'Appointments' }} />
+        <Stack.Screen name="backup" options={{ title: 'Backup and restore' }} />
       </Stack>
       {!ready ? (
         <View style={[StyleSheet.absoluteFill, { alignItems: 'center', justifyContent: 'center', backgroundColor: colors.bg }]}>

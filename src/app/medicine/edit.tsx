@@ -4,9 +4,10 @@ import { router, Stack, useLocalSearchParams } from 'expo-router';
 
 import { createMedicine, getMedicine, getSettings, listProfiles, updateMedicine } from '@/db/repo';
 import type { FoodInstruction, Frequency, MedicineForm, Profile } from '@/domain/types';
-import { addDays, dateKey, daysBetween, formatDay, parseDateKey, sortTimes, weekdayShort } from '@/domain/time';
+import { addDays, dateKey, daysBetween, formatDay, formatTime12, parseDateKey, sortTimes, weekdayShort } from '@/domain/time';
 import { validateMedicine, type MedicineDraft } from '@/domain/validate';
 import { allergyMatches } from '@/domain/health';
+import { COMMON_SHORTHANDS, DEFAULT_ROUTINE, parseShorthand, toShorthand, type Routine } from '@/domain/routine';
 import { requestPermission, getPermission } from '@/notify/reminders';
 import {
   Button,
@@ -70,11 +71,15 @@ export default function EditMedicine() {
   const [durationDays, setDurationDays] = useState(7);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
+  const [routine, setRoutine] = useState<Routine>(DEFAULT_ROUTINE);
+  const [shortText, setShortText] = useState('');
+  const [shortError, setShortError] = useState<string | undefined>();
 
   useEffect(() => {
     (async () => {
       const [s, ps] = await Promise.all([getSettings(), listProfiles()]);
       setProfiles(ps);
+      setRoutine(s.routine);
       if (id) {
         const m = await getMedicine(id);
         if (m) {
@@ -107,6 +112,18 @@ export default function EditMedicine() {
   };
 
   const setTimesPerDay = (n: number) => set('times', DEFAULT_TIMES[n] ?? DEFAULT_TIMES[1]);
+
+  const applyShorthand = (text: string) => {
+    const r = parseShorthand(text, routine);
+    if (!r.ok) {
+      setShortError(r.error);
+      return;
+    }
+    setShortError(undefined);
+    setShortText(text);
+    setDraft((d) => (d ? { ...d, times: r.times, doseAmount: r.doseAmount } : d));
+  };
+  const currentShort = toShorthand(draft.times, draft.doseAmount, routine);
 
   const save = async () => {
     const stock = numOrNull(stockText);
@@ -262,6 +279,26 @@ export default function EditMedicine() {
 
         {draft.frequency !== 'as_needed' ? (
           <>
+            <FieldLabel>Like on the prescription</FieldLabel>
+            <ChipRow>
+              {COMMON_SHORTHANDS.map((c) => (
+                <Chip key={c} label={c} selected={currentShort === c} onPress={() => applyShorthand(c)} />
+              ))}
+            </ChipRow>
+            <Field
+              label="Or type it"
+              placeholder="e.g. 1-0-1 or ½-0-½"
+              value={shortText}
+              onChangeText={(t) => {
+                setShortText(t);
+                setShortError(undefined);
+              }}
+              onSubmitEditing={() => applyShorthand(shortText)}
+              onBlur={() => (shortText.trim() ? applyShorthand(shortText) : undefined)}
+              returnKeyType="done"
+              error={shortError}
+              hint={`Morning ${formatTime12(routine.morning)}, afternoon ${formatTime12(routine.afternoon)}, night ${formatTime12(routine.night)}. Change these in Settings.`}
+            />
             <FieldLabel error={errors.times}>Times</FieldLabel>
             <ChipRow>
               {[1, 2, 3, 4].map((n) => (
