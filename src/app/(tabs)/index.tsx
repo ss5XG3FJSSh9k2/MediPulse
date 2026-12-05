@@ -93,11 +93,25 @@ export default function Today() {
 
   return (
     <Screen>
-      <Text style={type.small}>{formatDay(now)}</Text>
-      <Text style={[type.title, { marginBottom: space.md }]}>
-        {greeting(now)}
-        {profile ? `, ${profile.name.split(' ')[0]}` : ''}
-      </Text>
+      <View style={{ flexDirection: 'row', alignItems: 'flex-start' }}>
+        <View style={{ flex: 1 }}>
+          <Text style={type.small}>{formatDay(now)}</Text>
+          <Text style={[type.title, { marginBottom: space.md }]}>
+            {greeting(now)}
+            {profile ? `, ${profile.name.split(' ')[0]}` : ''}
+          </Text>
+        </View>
+        {profile ? (
+          <Pressable
+            onPress={() => router.push(`/emergency/${profile.id}`)}
+            style={styles.sos}
+            accessibilityLabel={`Emergency card for ${profile.name}`}
+            hitSlop={8}
+          >
+            <Ionicons name="medical" size={22} color={colors.danger} />
+          </Pressable>
+        ) : null}
+      </View>
 
       <ProfileSwitcher profiles={profiles} activeId={profile?.id ?? null} />
 
@@ -233,6 +247,15 @@ export default function Today() {
 }
 
 const styles = StyleSheet.create({
+  sos: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: '#FDECEC',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 4,
+  },
   progressLabel: { color: '#CDEAE5', fontSize: 13, fontWeight: '600', letterSpacing: 0.4, textTransform: 'uppercase' },
   progressBig: { color: '#FFFFFF', fontSize: 22, fontWeight: '700', marginTop: 4 },
   progressSub: { color: '#E3F2EF', fontSize: 14, marginTop: space.sm },

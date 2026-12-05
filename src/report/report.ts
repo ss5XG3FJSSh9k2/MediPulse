@@ -4,6 +4,7 @@ import * as Print from 'expo-print';
 import * as Sharing from 'expo-sharing';
 
 import { adherence } from '@/domain/adherence';
+import { ageFrom } from '@/domain/health';
 import { scheduleSummary } from '@/domain/schedule';
 import type { DoseLog, Medicine, Profile } from '@/domain/types';
 import { formatDay, formatTime12, parseDateKey } from '@/domain/time';
@@ -11,6 +12,21 @@ import { doseLabel, foodLabel } from '@/ui/labels';
 
 function esc(s: string): string {
   return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c] as string);
+}
+
+function healthHtml(p: Profile, now: Date): string {
+  const age = ageFrom(p.birthDate, now);
+  const rows: [string, string][] = [];
+  if (age != null) rows.push(['Age', `${age} years`]);
+  if (p.bloodGroup) rows.push(['Blood group', p.bloodGroup]);
+  rows.push(['Allergies', p.allergies.length ? p.allergies.join(', ') : 'None known']);
+  if (p.conditions.length) rows.push(['Conditions', p.conditions.join(', ')]);
+  if (p.doctorName || p.doctorPhone) rows.push(['Doctor', [p.doctorName, p.doctorPhone].filter(Boolean).join(', ')]);
+  if (p.emergencyName || p.emergencyPhone) rows.push(['Emergency contact', [p.emergencyName, p.emergencyPhone].filter(Boolean).join(', ')]);
+  if (p.healthNotes) rows.push(['Notes', p.healthNotes]);
+  return `<h2>Health card</h2><table>${rows
+    .map(([k, v]) => `<tr><th style="width:30%">${esc(k)}</th><td${k === 'Allergies' && p.allergies.length ? ' style="color:#B91C1C;font-weight:700"' : ''}>${esc(v)}</td></tr>`)
+    .join('')}</table>`;
 }
 
 export function reportHtml(
@@ -85,6 +101,7 @@ export function reportHtml(
     <div class="card"><div class="muted">Taken / skipped / missed</div><div class="big">${r.totals.taken} / ${r.totals.skipped} / ${r.totals.missed}</div></div>
     <div class="card"><div class="muted">Current streak</div><div class="big">${r.streakDays} day${r.streakDays === 1 ? '' : 's'}</div></div>
   </div>
+  ${healthHtml(profile, now)}
   <h2>Medicines</h2>
   <table><tr><th>Medicine</th><th>Dose</th><th>Schedule</th><th class="num">Taken</th><th class="num">Skipped</th><th class="num">Missed</th><th class="num">Adherence</th></tr>${medRows}</table>
   ${prnRows ? `<h2>Taken when needed</h2><table><tr><th>Medicine</th><th class="num">Times</th></tr>${prnRows}</table>` : ''}

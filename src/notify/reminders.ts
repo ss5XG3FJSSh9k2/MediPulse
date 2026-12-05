@@ -281,3 +281,63 @@ export async function handleResponse(response: Notifications.NotificationRespons
 export function slotTime(scheduledFor: string): Date {
   return parseSlot(scheduledFor);
 }
+
+export const EMERGENCY_CHANNEL = 'emergency';
+const EMERGENCY_ID = 'emergency-card';
+
+/** Short emergency text for the lock screen. */
+export function emergencyText(p: Profile, medicineNames: string[]): { title: string; body: string } {
+  const parts: string[] = [];
+  if (p.bloodGroup) parts.push(`Blood ${p.bloodGroup}`);
+  parts.push(p.allergies.length ? `Allergic to: ${p.allergies.join(', ')}` : 'No known allergies');
+  if (p.conditions.length) parts.push(`Conditions: ${p.conditions.join(', ')}`);
+  if (medicineNames.length) parts.push(`Takes: ${medicineNames.join(', ')}`);
+  if (p.emergencyPhone) parts.push(`Emergency contact: ${p.emergencyName || 'call'} ${p.emergencyPhone}`);
+  return { title: `Medical info: ${p.name}`, body: parts.join(' · ') };
+}
+
+/**
+ * Shows the emergency card as an ongoing notification that stays on the lock screen (Android).
+ * On iOS it is a normal notification. Reboots clear it; the app re-pins it on next open.
+ */
+export async function pinEmergencyCard(p: Profile, medicineNames: string[]): Promise<boolean> {
+  if ((await getPermission()) !== 'granted') {
+    if ((await requestPermission()) !== 'granted') return false;
+  }
+  if (Platform.OS === 'android') {
+    await Notifications.setNotificationChannelAsync(EMERGENCY_CHANNEL, {
+      name: 'Emergency card',
+      description: 'Keeps medical info visible on the lock screen.',
+      importance: Notifications.AndroidImportance.LOW,
+      lockscreenVisibility: Notifications.AndroidNotificationVisibility.PUBLIC,
+      showBadge: false,
+    });
+  }
+  await Notifications.dismissNotificationAsync(EMERGENCY_ID).catch(() => undefined);
+  const { title, body } = emergencyText(p, medicineNames);
+  await Notifications.scheduleNotificationAsync({
+    identifier: EMERGENCY_ID,
+    content: {
+      title,
+      body,
+      sticky: true,
+      autoDismiss: false,
+      sound: false,
+      data: { kind: 'emergency', url: `/emergency/${p.id}` },
+    },
+    trigger: Platform.OS === 'android' ? { channelId: EMERGENCY_CHANNEL } : null,
+  });
+  return true;
+}
+
+export async function unpinEmergencyCard(): Promise<void> {
+  await Notifications.dismissNotificationAsync(EMERGENCY_ID).catch(() => undefined);
+}
+
+/** Puts the pinned card back if it was cleared (for example after a reboot). */
+export async function restorePinnedCard(p: Profile | null, medicineNames: string[]): Promise<void> {
+  if (!p) return;
+  const shown = await Notifications.getPresentedNotificationsAsync().catch(() => []);
+  if (shown.some((n) => n.request.identifier === EMERGENCY_ID)) return;
+  await pinEmergencyCard(p, medicineNames).catch(() => undefined);
+}

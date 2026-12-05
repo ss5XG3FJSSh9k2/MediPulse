@@ -2,8 +2,8 @@
 
 import { getDb } from './db';
 import { newId } from '@/domain/id';
-import type { DoseLog, DoseStatus, Medicine, Profile, Settings } from '@/domain/types';
-import { DEFAULT_SETTINGS } from '@/domain/types';
+import type { DoseLog, DoseStatus, HealthInfo, Medicine, Profile, Settings } from '@/domain/types';
+import { DEFAULT_SETTINGS, EMPTY_HEALTH } from '@/domain/types';
 import type { MedicineDraft } from '@/domain/validate';
 import type { Snooze } from '@/domain/reminderPlan';
 import { nowIso, sortTimes } from '@/domain/time';
@@ -14,6 +14,8 @@ import { emitDataChanged } from '@/state/events';
 type ProfileRow = {
   id: string; name: string; relation: string; color: string;
   created_at: string; updated_at: string; deleted_at: string | null;
+  birth_date: string | null; blood_group: string; allergies: string; conditions: string;
+  doctor_name: string; doctor_phone: string; emergency_name: string; emergency_phone: string; health_notes: string;
 };
 type MedicineRow = {
   id: string; profile_id: string; name: string; form: string; dose_amount: number; dose_unit: string;
@@ -40,8 +42,28 @@ export function toProfile(r: ProfileRow): Profile {
   return {
     id: r.id, name: r.name, relation: r.relation, color: r.color,
     createdAt: r.created_at, updatedAt: r.updated_at, deletedAt: r.deleted_at,
+    birthDate: r.birth_date ?? null,
+    bloodGroup: r.blood_group ?? '',
+    allergies: parseJsonArray<string>(r.allergies ?? '[]'),
+    conditions: parseJsonArray<string>(r.conditions ?? '[]'),
+    doctorName: r.doctor_name ?? '',
+    doctorPhone: r.doctor_phone ?? '',
+    emergencyName: r.emergency_name ?? '',
+    emergencyPhone: r.emergency_phone ?? '',
+    healthNotes: r.health_notes ?? '',
   };
 }
+
+function healthParams(h: HealthInfo): (string | null)[] {
+  const t = (v: string | null | undefined) => (v ?? '').trim();
+  const list = (v: string[] | null | undefined) => JSON.stringify(Array.isArray(v) ? v : []);
+  return [
+    h.birthDate ?? null, t(h.bloodGroup), list(h.allergies), list(h.conditions),
+    t(h.doctorName), t(h.doctorPhone), t(h.emergencyName), t(h.emergencyPhone), t(h.healthNotes),
+  ];
+}
+
+const HEALTH_COLS = 'birth_date, blood_group, allergies, conditions, doctor_name, doctor_phone, emergency_name, emergency_phone, health_notes';
 
 export function toMedicine(r: MedicineRow): Medicine {
   return {
@@ -123,13 +145,30 @@ export async function listProfiles(): Promise<Profile[]> {
 export async function createProfile(name: string, relation: string, color: string): Promise<Profile> {
   const db = await getDb();
   const now = nowIso();
-  const p: Profile = { id: newId(), name: name.trim(), relation: relation.trim(), color, createdAt: now, updatedAt: now, deletedAt: null };
+  const p: Profile = { ...EMPTY_HEALTH, id: newId(), name: name.trim(), relation: relation.trim(), color, createdAt: now, updatedAt: now, deletedAt: null };
   await db.runAsync(
     'INSERT INTO profiles (id, name, relation, color, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)',
     p.id, p.name, p.relation, p.color, p.createdAt, p.updatedAt,
   );
   emitDataChanged();
   return p;
+}
+
+/** Saves the health card of one person. */
+export async function updateHealth(id: string, h: HealthInfo): Promise<void> {
+  const db = await getDb();
+  await db.runAsync(
+    `UPDATE profiles SET birth_date = ?, blood_group = ?, allergies = ?, conditions = ?, doctor_name = ?, doctor_phone = ?,
+       emergency_name = ?, emergency_phone = ?, health_notes = ?, updated_at = ? WHERE id = ?`,
+    ...healthParams(h), nowIso(), id,
+  );
+  emitDataChanged();
+}
+
+export async function getProfile(id: string): Promise<Profile | null> {
+  const db = await getDb();
+  const r = await db.getFirstAsync<ProfileRow>('SELECT * FROM profiles WHERE id = ?', id);
+  return r ? toProfile(r) : null;
 }
 
 export async function updateProfile(id: string, patch: Pick<Profile, 'name' | 'relation' | 'color'>): Promise<void> {
@@ -385,12 +424,18 @@ export async function applyServerChanges(c: ChangeSet): Promise<void> {
   const db = await getDb();
   await db.withTransactionAsync(async () => {
     for (const p of c.profiles) {
+      const h: HealthInfo = { ...EMPTY_HEALTH, ...p, allergies: p.allergies ?? [], conditions: p.conditions ?? [] };
       await db.runAsync(
-        `INSERT INTO profiles (id, name, relation, color, created_at, updated_at, deleted_at) VALUES (?, ?, ?, ?, ?, ?, ?)
+        `INSERT INTO profiles (id, name, relation, color, created_at, updated_at, deleted_at, ${HEALTH_COLS})
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(id) DO UPDATE SET name = excluded.name, relation = excluded.relation, color = excluded.color,
-           updated_at = excluded.updated_at, deleted_at = excluded.deleted_at
+           updated_at = excluded.updated_at, deleted_at = excluded.deleted_at,
+           birth_date = excluded.birth_date, blood_group = excluded.blood_group, allergies = excluded.allergies,
+           conditions = excluded.conditions, doctor_name = excluded.doctor_name, doctor_phone = excluded.doctor_phone,
+           emergency_name = excluded.emergency_name, emergency_phone = excluded.emergency_phone,
+           health_notes = excluded.health_notes
          WHERE excluded.updated_at > profiles.updated_at`,
-        p.id, p.name, p.relation, p.color, p.createdAt, p.updatedAt, p.deletedAt,
+        p.id, p.name, p.relation, p.color, p.createdAt, p.updatedAt, p.deletedAt, ...healthParams(h),
       );
     }
     for (const m of c.medicines) {

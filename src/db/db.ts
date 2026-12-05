@@ -66,6 +66,18 @@ const MIGRATIONS: string[] = [
     value TEXT NOT NULL
   );
   `,
+  // v2: health card per person (CareHub)
+  `
+  ALTER TABLE profiles ADD COLUMN birth_date TEXT;
+  ALTER TABLE profiles ADD COLUMN blood_group TEXT NOT NULL DEFAULT '';
+  ALTER TABLE profiles ADD COLUMN allergies TEXT NOT NULL DEFAULT '[]';
+  ALTER TABLE profiles ADD COLUMN conditions TEXT NOT NULL DEFAULT '[]';
+  ALTER TABLE profiles ADD COLUMN doctor_name TEXT NOT NULL DEFAULT '';
+  ALTER TABLE profiles ADD COLUMN doctor_phone TEXT NOT NULL DEFAULT '';
+  ALTER TABLE profiles ADD COLUMN emergency_name TEXT NOT NULL DEFAULT '';
+  ALTER TABLE profiles ADD COLUMN emergency_phone TEXT NOT NULL DEFAULT '';
+  ALTER TABLE profiles ADD COLUMN health_notes TEXT NOT NULL DEFAULT '';
+  `,
 ];
 
 async function migrate(db: SQLite.SQLiteDatabase): Promise<void> {

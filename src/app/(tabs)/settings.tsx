@@ -73,6 +73,12 @@ export default function SettingsScreen() {
       <SectionLabel>People</SectionLabel>
       <Card style={{ paddingVertical: 0 }}>
         <Row icon="people-outline" title="Family members" value={`${profiles.length}`} onPress={() => router.push('/profiles')} />
+        {data.profile ? (
+          <>
+            <Row icon="heart-outline" title={`${data.profile.name}'s health card`} onPress={() => router.push(`/health/${data.profile?.id}`)} />
+            <Row icon="medical-outline" title="Emergency card" onPress={() => router.push(`/emergency/${data.profile?.id}`)} />
+          </>
+        ) : null}
       </Card>
 
       <SectionLabel>Reminders</SectionLabel>

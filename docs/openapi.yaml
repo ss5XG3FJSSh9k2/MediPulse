@@ -155,6 +155,15 @@ components:
         name: { type: string, maxLength: 80 }
         relation: { type: string, maxLength: 40 }
         color: { type: string, example: '#0F766E' }
+        birthDate: { type: string, format: date, nullable: true }
+        bloodGroup: { type: string, example: 'O+', description: 'One of A+ A- B+ B- AB+ AB- O+ O-, or empty' }
+        allergies: { type: array, items: { type: string, maxLength: 60 }, maxItems: 20, example: ['Penicillin'] }
+        conditions: { type: array, items: { type: string, maxLength: 60 }, maxItems: 20, example: ['Asthma'] }
+        doctorName: { type: string, maxLength: 80 }
+        doctorPhone: { type: string, maxLength: 20 }
+        emergencyName: { type: string, maxLength: 80 }
+        emergencyPhone: { type: string, maxLength: 20 }
+        healthNotes: { type: string, maxLength: 1000 }
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
         deletedAt: { type: string, format: date-time, nullable: true }

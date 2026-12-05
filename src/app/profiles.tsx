@@ -1,8 +1,11 @@
 import React, { useState } from 'react';
 import { Alert, Pressable, Text, View } from 'react-native';
+import { router } from 'expo-router';
+import { Ionicons } from '@expo/vector-icons';
 
 import { createProfile, deleteProfile, updateProfile, updateSettings } from '@/db/repo';
 import type { Profile } from '@/domain/types';
+import { unpinEmergencyCard } from '@/notify/reminders';
 import { useAppData } from '@/state/useData';
 import { Avatar, Button, Card, Chip, ChipRow, Field, FieldLabel, Screen } from '@/ui/components';
 import { colors, profileColors, space, type } from '@/ui/theme';
@@ -61,6 +64,10 @@ export default function Profiles() {
         style: 'destructive',
         onPress: async () => {
           await deleteProfile(p.id);
+          if (settings.pinnedEmergencyProfileId === p.id) {
+            await unpinEmergencyCard();
+            await updateSettings({ pinnedEmergencyProfileId: null });
+          }
           if (settings.activeProfileId === p.id) {
             const other = profiles.find((x) => x.id !== p.id);
             await updateSettings({ activeProfileId: other?.id ?? null });
@@ -93,6 +100,12 @@ export default function Profiles() {
             />
           ))}
         </View>
+        {editing !== 'new' ? (
+          <View style={{ flexDirection: 'row', gap: space.sm, marginBottom: space.lg }}>
+            <Button title="Health card" icon="heart-outline" kind="secondary" small onPress={() => router.push(`/health/${editing.id}`)} style={{ flex: 1 }} />
+            <Button title="Emergency card" icon="medical-outline" kind="secondary" small onPress={() => router.push(`/emergency/${editing.id}`)} style={{ flex: 1 }} />
+          </View>
+        ) : null}
         <Button title="Save" onPress={save} />
         <Button title="Cancel" kind="ghost" onPress={() => setEditing(null)} style={{ marginTop: space.sm }} />
         {editing !== 'new' ? (
@@ -105,7 +118,8 @@ export default function Profiles() {
   return (
     <Screen edges={['bottom']}>
       <Text style={[type.small, { marginBottom: space.lg }]}>
-        Keep medicines for your family in one place. Each person has their own reminders and history.
+        Keep medicines for your family in one place. Each person has their own reminders, history and health card. Tap the
+        red cross for their emergency card.
       </Text>
       {profiles.map((p) => (
         <Card key={p.id} onPress={() => startEdit(p)}>
@@ -113,8 +127,20 @@ export default function Profiles() {
             <Avatar name={p.name} color={p.color} />
             <View style={{ flex: 1 }}>
               <Text style={type.h3}>{p.name}</Text>
-              <Text style={type.small}>{p.relation || ' '}</Text>
+              <Text style={type.small}>
+                {[p.relation, p.bloodGroup ? `Blood ${p.bloodGroup}` : null, p.allergies.length ? `Allergic: ${p.allergies.join(', ')}` : null]
+                  .filter(Boolean)
+                  .join(' · ') || ' '}
+              </Text>
             </View>
+            <Pressable
+              onPress={() => router.push(`/emergency/${p.id}`)}
+              hitSlop={10}
+              accessibilityLabel={`Emergency card for ${p.name}`}
+              style={{ padding: 6 }}
+            >
+              <Ionicons name="medical" size={22} color={colors.danger} />
+            </Pressable>
             {settings.activeProfileId === p.id ? <Text style={[type.small, { color: colors.primary, fontWeight: '600' }]}>Showing</Text> : null}
           </View>
         </Card>

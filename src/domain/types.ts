@@ -17,7 +17,32 @@ export type Frequency = 'daily' | 'weekdays' | 'interval' | 'as_needed';
 
 export type DoseStatus = 'taken' | 'skipped';
 
-export interface Profile {
+/** Health card details kept per person (from the CareHub idea). All optional. */
+export interface HealthInfo {
+  birthDate: string | null; // YYYY-MM-DD
+  bloodGroup: string; // "", "A+", "O-", ...
+  allergies: string[]; // ["Penicillin", "Peanuts"]
+  conditions: string[]; // ["Type 2 diabetes", "Asthma"]
+  doctorName: string;
+  doctorPhone: string;
+  emergencyName: string;
+  emergencyPhone: string;
+  healthNotes: string;
+}
+
+export const EMPTY_HEALTH: HealthInfo = {
+  birthDate: null,
+  bloodGroup: '',
+  allergies: [],
+  conditions: [],
+  doctorName: '',
+  doctorPhone: '',
+  emergencyName: '',
+  emergencyPhone: '',
+  healthNotes: '',
+};
+
+export interface Profile extends HealthInfo {
   id: string;
   name: string;
   relation: string; // "Me", "Mother", ...
@@ -74,6 +99,7 @@ export interface Settings {
   accountEmail: string;
   lastSyncAt: string | null;
   onboarded: boolean;
+  pinnedEmergencyProfileId: string | null;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -86,6 +112,7 @@ export const DEFAULT_SETTINGS: Settings = {
   accountEmail: '',
   lastSyncAt: null,
   onboarded: false,
+  pinnedEmergencyProfileId: null,
 };
 
 /** One scheduled dose on the timeline (computed, not stored). */

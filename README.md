@@ -1,6 +1,6 @@
 # Medic
 
-A medicine reminder app for Android (and iOS) that works fully offline: reminders that ring on time, one tap to mark a dose, refill alerts, a record of every dose, and a PDF report for the doctor. One phone can look after the whole family.
+A medicine reminder and family health-card app (it grew out of the CareHub idea) for Android (and iOS) that works fully offline: reminders that ring on time, one tap to mark a dose, refill alerts, a record of every dose, and a PDF report for the doctor. One phone can look after the whole family.
 
 Built with React Native + Expo. The optional sync server (Spring Boot + MySQL) is specified in [`docs/BACKEND-SPEC.md`](docs/BACKEND-SPEC.md).
 
@@ -13,6 +13,9 @@ Built with React Native + Expo. The optional sync server (Spring Boot + MySQL) i
 - **Stock:** each dose taken is subtracted, there's a refill alert at a level you set, and "about N days left".
 - **Family:** several people on one phone, each with their own medicines, reminders and history.
 - **History:** adherence % for 7, 30 or 90 days, a streak, a per-day chart, and a per-medicine breakdown.
+- **Health card (CareHub):** each person can have a birth date, blood group, allergies, conditions, doctor, emergency contact and notes.
+- **Emergency card:** one tap from Today (red cross) shows blood group, allergies, conditions, current medicines and call buttons. It can be **pinned to the lock screen** as an ongoing notification and shared as text.
+- **Allergy check:** when you add a medicine that might match a listed allergy (for example Augmentin and penicillin, or Brufen and NSAIDs), Medic warns you before saving. It's a safety net, not a complete check.
 - **Doctor report:** a PDF of every medicine, dose counts and a day-by-day record, shared from the phone.
 - **Privacy:** no account needed, and nothing leaves the phone unless you turn on sync.
 - **Sync (optional):** sign in to a Medic server to back up and share between phones (last write wins).
@@ -53,6 +56,8 @@ src/
     medicine/edit.tsx  add / edit form
     medicine/[id].tsx  medicine detail, stock, pause, delete
     profiles.tsx       family members
+    health/[id].tsx    health card editor
+    emergency/[id].tsx emergency card, call buttons, lock-screen pin
     sync.tsx           account and sync
     welcome.tsx        first run
   domain/              pure TypeScript, unit-tested
@@ -60,6 +65,7 @@ src/
     adherence.ts       percentages, streak, per-day stats
     reminderPlan.ts    which notifications should exist right now
     validate.ts        form checks
+    health.ts          age, allergy cross-check
   db/                  SQLite (expo-sqlite): schema, migrations, all reads/writes
   notify/reminders.ts  schedules notifications from the plan, handles Taken/Snooze/Skip
   report/report.ts     HTML -> PDF report (expo-print) and sharing

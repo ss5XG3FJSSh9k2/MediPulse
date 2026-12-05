@@ -6,8 +6,8 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import * as Notifications from 'expo-notifications';
 
 import { getDb } from '@/db/db';
-import { getSettings, listProfiles } from '@/db/repo';
-import { configureNotifications, handleResponse, rebuildReminders } from '@/notify/reminders';
+import { getProfile, getSettings, listMedicines, listProfiles } from '@/db/repo';
+import { configureNotifications, handleResponse, rebuildReminders, restorePinnedCard } from '@/notify/reminders';
 import { onDataChanged } from '@/state/events';
 import { colors, type } from '@/ui/theme';
 
@@ -28,6 +28,14 @@ export default function RootLayout() {
           router.replace('/welcome');
         }
         void rebuildReminders();
+        // Put a pinned lock-screen emergency card back (it is cleared by a reboot).
+        if (settings.pinnedEmergencyProfileId) {
+          const p = await getProfile(settings.pinnedEmergencyProfileId);
+          if (p && !p.deletedAt) {
+            const meds = (await listMedicines(p.id)).filter((m) => !m.paused).map((m) => m.name);
+            void restorePinnedCard(p, meds);
+          }
+        }
         // A tap or button press that launched the app from a killed state.
         const last = await Notifications.getLastNotificationResponseAsync();
         if (last) {
@@ -96,6 +104,8 @@ export default function RootLayout() {
         <Stack.Screen name="profiles" options={{ title: 'People' }} />
         <Stack.Screen name="sync" options={{ title: 'Account and sync' }} />
         <Stack.Screen name="privacy" options={{ title: 'Privacy' }} />
+        <Stack.Screen name="health/[id]" options={{ title: 'Health card' }} />
+        <Stack.Screen name="emergency/[id]" options={{ title: 'Emergency card' }} />
       </Stack>
       {!ready ? (
         <View style={[StyleSheet.absoluteFill, { alignItems: 'center', justifyContent: 'center', backgroundColor: colors.bg }]}>

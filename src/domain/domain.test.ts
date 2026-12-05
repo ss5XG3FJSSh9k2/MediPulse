@@ -2,6 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import type { DoseLog, Medicine, Profile } from './types';
+import { EMPTY_HEALTH } from './types';
+import { ageFrom, allergyMatches, parseList } from './health';
 import { isScheduledOn, occurrencesOnDay, occurrenceState, occurrencesBetween, daysOfStockLeft, scheduleSummary } from './schedule';
 import { adherence } from './adherence';
 import { planReminders, parseReminderId, reminderId, MAX_PENDING } from './reminderPlan';
@@ -38,7 +40,7 @@ function med(over: Partial<Medicine> = {}): Medicine {
   };
 }
 
-const profile: Profile = { id: 'p1', name: 'Me', relation: 'Me', color: '#0F766E', createdAt: T, updatedAt: T, deletedAt: null };
+const profile: Profile = { ...EMPTY_HEALTH, id: 'p1', name: 'Me', relation: 'Me', color: '#0F766E', createdAt: T, updatedAt: T, deletedAt: null };
 
 function log(medicineId: string, scheduledFor: string, status: 'taken' | 'skipped' = 'taken'): DoseLog {
   return { id: `l-${scheduledFor}`, profileId: 'p1', medicineId, scheduledFor, status, loggedAt: T, note: '', updatedAt: T, deletedAt: null };
@@ -163,4 +165,18 @@ test('stock and summaries', () => {
   assert.deepEqual(sortTimes(['20:00', '08:00', '08:00', '25:00']), ['08:00', '20:00']);
   assert.equal(formatTime12('00:05'), '12:05 AM');
   assert.equal(formatTime12('12:30'), '12:30 PM');
+});
+
+test('health: age, lists and allergy matches', () => {
+  assert.equal(ageFrom('2004-12-06', parseDateKey('2026-12-05')), 21);
+  assert.equal(ageFrom('2004-12-05', parseDateKey('2026-12-05')), 22);
+  assert.equal(ageFrom(null, new Date()), null);
+  assert.deepEqual(parseList('Penicillin, peanuts;  dust\n penicillin'), ['Penicillin', 'peanuts', 'dust']);
+  assert.deepEqual(allergyMatches('Amoxicillin', ['Penicillin']), ['Penicillin']);
+  assert.deepEqual(allergyMatches('Augmentin 625', ['penicillins']), ['penicillins']);
+  assert.deepEqual(allergyMatches('Brufen 400', ['NSAIDs', 'dust']), ['NSAIDs']);
+  assert.deepEqual(allergyMatches('Dolo 650', ['Paracetamol']), ['Paracetamol']);
+  assert.deepEqual(allergyMatches('Paracetamol', ['Penicillin', 'Sulfa']), []);
+  assert.deepEqual(allergyMatches('Metformin', ['peanuts']), []);
+  assert.deepEqual(allergyMatches('Iodine solution', ['Iodine']), ['Iodine']);
 });

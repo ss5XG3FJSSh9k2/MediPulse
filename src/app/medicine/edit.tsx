@@ -6,6 +6,7 @@ import { createMedicine, getMedicine, getSettings, listProfiles, updateMedicine 
 import type { FoodInstruction, Frequency, MedicineForm, Profile } from '@/domain/types';
 import { addDays, dateKey, daysBetween, formatDay, parseDateKey, sortTimes, weekdayShort } from '@/domain/time';
 import { validateMedicine, type MedicineDraft } from '@/domain/validate';
+import { allergyMatches } from '@/domain/health';
 import { requestPermission, getPermission } from '@/notify/reminders';
 import {
   Button,
@@ -124,6 +125,22 @@ export default function EditMedicine() {
       Alert.alert('Check the form', Object.values(e)[0]);
       return;
     }
+    const owner = profiles.find((p) => p.id === final.profileId);
+    const clash = owner ? allergyMatches(final.name, owner.allergies) : [];
+    if (clash.length) {
+      const go = await new Promise<boolean>((resolve) =>
+        Alert.alert(
+          'Possible allergy',
+          `${owner?.name} is listed as allergic to ${clash.join(', ')}. ${final.name} may be related. Check with a doctor or pharmacist before taking it.`,
+          [
+            { text: 'Go back', style: 'cancel', onPress: () => resolve(false) },
+            { text: 'Save anyway', style: 'destructive', onPress: () => resolve(true) },
+          ],
+          { cancelable: true, onDismiss: () => resolve(false) },
+        ),
+      );
+      if (!go) return;
+    }
     setSaving(true);
     try {
       if (id) await updateMedicine(id, final);
@@ -160,6 +177,15 @@ export default function EditMedicine() {
           error={errors.name}
           autoCapitalize="words"
         />
+        {(() => {
+          const owner = profiles.find((p) => p.id === draft.profileId);
+          const clash = owner && draft.name.trim().length >= 3 ? allergyMatches(draft.name, owner.allergies) : [];
+          return clash.length ? (
+            <Text style={[type.small, { color: colors.danger, marginTop: -space.sm, marginBottom: space.lg, fontWeight: '600' }]}>
+              Possible match with {owner?.name}&apos;s allergy: {clash.join(', ')}. Check with a doctor or pharmacist.
+            </Text>
+          ) : null;
+        })()}
         <Field
           label="Strength (optional)"
           placeholder="e.g. 500 mg"

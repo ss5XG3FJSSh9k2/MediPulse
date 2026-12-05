@@ -6,6 +6,8 @@ The Medic app already works offline on the phone. This backend adds three things
 2. **Backup and sync**: the phone sends its changes and gets changes from other phones.
 3. **Family sharing**: a carer and a patient sign in to the same account and both see the medicines and doses.
 
+Each person (profile) also has a **health card**: birth date, blood group, allergies, conditions, doctor, emergency contact and notes. This is the old CareHub idea, now part of Medic. It's sensitive health data: never log it, and never return it to another user.
+
 The app side is finished (`src/sync/api.ts`, `src/sync/sync.ts`, the "Account and sync" screen). Your job is the server. The exact request and response shapes are in **`docs/openapi.yaml`**. If the server matches that file, the app works with it.
 
 ## Stack
@@ -39,6 +41,16 @@ CREATE TABLE profiles (
   name VARCHAR(80) NOT NULL,
   relation VARCHAR(40) NOT NULL DEFAULT '',
   color VARCHAR(9) NOT NULL,
+  -- health card (from the old CareHub idea); all optional
+  birth_date DATE NULL,
+  blood_group VARCHAR(3) NOT NULL DEFAULT '',
+  allergies JSON NOT NULL,            -- ["Penicillin"]
+  conditions JSON NOT NULL,           -- ["Asthma"]
+  doctor_name VARCHAR(80) NOT NULL DEFAULT '',
+  doctor_phone VARCHAR(20) NOT NULL DEFAULT '',
+  emergency_name VARCHAR(80) NOT NULL DEFAULT '',
+  emergency_phone VARCHAR(20) NOT NULL DEFAULT '',
+  health_notes TEXT NOT NULL,
   created_at DATETIME(3) NOT NULL,
   updated_at DATETIME(3) NOT NULL,
   deleted_at DATETIME(3) NULL,
