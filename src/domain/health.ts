@@ -2,8 +2,11 @@
 // The allergy check is a safety net, not a medical check: it says "possible match", never "safe".
 
 import { daysBetween, isValidDateKey, parseDateKey } from './time';
+import type { EmergencyContact, Profile } from './types';
 
 export const BLOOD_GROUPS = ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'];
+
+export const EMERGENCY_RELATIONS = ['Spouse', 'Parent', 'Child', 'Brother/Sister', 'Friend', 'Neighbour', 'Other'];
 
 export const COMMON_ALLERGIES = [
   'Penicillin',
@@ -83,6 +86,32 @@ export function uniqueMedicines<T extends { name: string }>(meds: T[]): T[] {
     out.push(m);
   }
   return out;
+}
+
+/** Keeps at most 5 contacts and mirrors the first into emergencyName/emergencyPhone for older apps/servers. */
+export function syncPrimaryEmergency(contacts: EmergencyContact[]): {
+  emergencyContacts: EmergencyContact[];
+  emergencyName: string;
+  emergencyPhone: string;
+} {
+  const cleaned = contacts
+    .map((c) => ({ name: c.name.trim(), phone: c.phone.trim(), relation: c.relation.trim() }))
+    .filter((c) => c.name || c.phone)
+    .slice(0, 5);
+  return {
+    emergencyContacts: cleaned,
+    emergencyName: cleaned[0]?.name ?? '',
+    emergencyPhone: cleaned[0]?.phone ?? '',
+  };
+}
+
+/** Returns the person's emergency contacts, falling back to legacy single-contact fields if needed. */
+export function getEmergencyContacts(p: Pick<Profile, 'emergencyContacts' | 'emergencyName' | 'emergencyPhone'>): EmergencyContact[] {
+  if (p.emergencyContacts && p.emergencyContacts.length > 0) return p.emergencyContacts;
+  if (p.emergencyName.trim() || p.emergencyPhone.trim()) {
+    return [{ name: p.emergencyName.trim(), phone: p.emergencyPhone.trim(), relation: '' }];
+  }
+  return [];
 }
 
 /**

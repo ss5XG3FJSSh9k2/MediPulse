@@ -226,3 +226,16 @@ Commit: `server: rate limit on login`
 sync with last-write-wins, soft deletes and per-user data isolation, tested with JUnit and Testcontainers."
 
 Interview questions to be ready for are at the end of `docs/BACKEND-SPEC.md`.
+
+## Step 12: Several emergency contacts
+
+```
+In server/ only: Flyway V2__emergency_contacts.sql adds to profiles: emergency_contacts JSON NOT NULL DEFAULT (JSON_ARRAY()).
+ProfileEntity gets List<EmergencyContact> emergencyContacts (@JdbcTypeCode(SqlTypes.JSON)), EmergencyContact is a record
+(name max 80 not blank, phone max 20 not blank, relation max 40). ProfileDto gets @Valid @Size(max = 5) List<EmergencyContactDto>
+emergencyContacts (optional). In sync: if the incoming list is null (an older app), keep the stored list and only update
+emergency_name / emergency_phone; if present, store it and set emergency_name / emergency_phone from its first item.
+Pull and GET /api/profiles return the list. Match docs/openapi.yaml. Tests: a list round-trips; null keeps the stored list;
+6 contacts gives 400. Do not run git commit.
+```
+Commit: `server: several emergency contacts per person`

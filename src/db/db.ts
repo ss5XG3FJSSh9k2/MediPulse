@@ -128,6 +128,13 @@ const MIGRATIONS: string[] = [
   CREATE INDEX IF NOT EXISTS idx_records_profile ON records(profile_id, date);
   CREATE INDEX IF NOT EXISTS idx_records_vital ON records(vital_id);
   `,
+  // v5: several emergency contacts per person
+  `
+  ALTER TABLE profiles ADD COLUMN emergency_contacts TEXT NOT NULL DEFAULT '[]';
+  UPDATE profiles
+    SET emergency_contacts = json_array(json_object('name', emergency_name, 'phone', emergency_phone, 'relation', ''))
+    WHERE trim(emergency_name) != '' OR trim(emergency_phone) != '';
+  `,
 ];
 
 async function migrate(db: SQLite.SQLiteDatabase): Promise<void> {

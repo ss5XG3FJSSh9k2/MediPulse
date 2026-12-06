@@ -19,6 +19,12 @@ export type Frequency = 'daily' | 'weekdays' | 'interval' | 'as_needed';
 
 export type DoseStatus = 'taken' | 'skipped';
 
+export interface EmergencyContact {
+  name: string;
+  phone: string;
+  relation: string;
+}
+
 /** Health card details kept per person (from the CareHub idea). All optional. */
 export interface HealthInfo {
   birthDate: string | null; // YYYY-MM-DD
@@ -29,6 +35,7 @@ export interface HealthInfo {
   doctorPhone: string;
   emergencyName: string;
   emergencyPhone: string;
+  emergencyContacts: EmergencyContact[];
   healthNotes: string;
 }
 
@@ -41,6 +48,7 @@ export const EMPTY_HEALTH: HealthInfo = {
   doctorPhone: '',
   emergencyName: '',
   emergencyPhone: '',
+  emergencyContacts: [],
   healthNotes: '',
 };
 
@@ -102,6 +110,7 @@ export interface Settings {
   lastSyncAt: string | null;
   onboarded: boolean;
   pinnedEmergencyProfileId: string | null;
+  emergencyPromptDismissals: number;
   routine: Routine;
 }
 
@@ -116,6 +125,7 @@ export const DEFAULT_SETTINGS: Settings = {
   lastSyncAt: null,
   onboarded: false,
   pinnedEmergencyProfileId: null,
+  emergencyPromptDismissals: 0,
   routine: DEFAULT_ROUTINE,
 };
 

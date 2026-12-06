@@ -1,7 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Alert, Modal, Pressable, Text, View } from 'react-native';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
-import { Contact, ContactField, getPermissionsAsync, requestPermissionsAsync } from 'expo-contacts';
 
 import { getProfile, getSettings, listMedicines, updateHealth } from '@/db/repo';
 import {
@@ -11,6 +10,7 @@ import {
   hasListItem,
   joinList,
   parseList,
+  syncPrimaryEmergency,
   toggleListItem,
 } from '@/domain/health';
 import type { Profile } from '@/domain/types';
@@ -18,6 +18,7 @@ import { dateKey, isValidDateKey } from '@/domain/time';
 import { softCheckList, validateBirthDate, validatePersonName, validatePhone } from '@/domain/validate';
 import { pinEmergencyCard } from '@/notify/reminders';
 import { Button, Chip, ChipRow, DateButton, Field, FieldLabel, type InputRef, Screen, SectionLabel, ToggleRow } from '@/ui/components';
+import { EmergencyContactsEditor, pickDeviceContact, type PickedContactResult } from '@/ui/EmergencyContactsEditor';
 import { colors, radius, space, type } from '@/ui/theme';
 
 export default function HealthCard() {
@@ -27,16 +28,10 @@ export default function HealthCard() {
   const [conditions, setConditions] = useState('');
   const [hasBirth, setHasBirth] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [phoneChoice, setPhoneChoice] = useState<{
-    target: 'doctor' | 'emergency';
-    name: string;
-    phones: { label?: string; number: string }[];
-  } | null>(null);
+  const [phoneChoice, setPhoneChoice] = useState<PickedContactResult | null>(null);
   const conditionsRef = useRef<InputRef>(null);
   const doctorNameRef = useRef<InputRef>(null);
   const doctorPhoneRef = useRef<InputRef>(null);
-  const emergencyNameRef = useRef<InputRef>(null);
-  const emergencyPhoneRef = useRef<InputRef>(null);
   const notesRef = useRef<InputRef>(null);
 
   useEffect(() => {
@@ -55,53 +50,28 @@ export default function HealthCard() {
   const birthError = hasBirth ? validateBirthDate(p.birthDate) : undefined;
   const doctorNameError = validatePersonName(p.doctorName);
   const doctorPhoneError = validatePhone(p.doctorPhone);
-  const emergencyNameError = validatePersonName(p.emergencyName);
-  const emergencyPhoneError = validatePhone(p.emergencyPhone);
-  const hasErrors = Boolean(birthError || doctorNameError || doctorPhoneError || emergencyNameError || emergencyPhoneError);
+  const hasErrors = Boolean(birthError || doctorNameError || doctorPhoneError);
 
   const allergyWarning = softCheckList(allergies);
   const conditionWarning = softCheckList(conditions);
 
-  const applyContact = (target: 'doctor' | 'emergency', name: string, number: string) => {
-    setP((x) => {
-      if (!x) return x;
-      if (target === 'doctor') {
-        return { ...x, doctorName: name || x.doctorName, doctorPhone: number || x.doctorPhone };
-      }
-      return { ...x, emergencyName: name || x.emergencyName, emergencyPhone: number || x.emergencyPhone };
-    });
+  const applyDoctorContact = (name: string, number: string) => {
+    setP((x) => (x ? { ...x, doctorName: name || x.doctorName, doctorPhone: number || x.doctorPhone } : x));
   };
 
-  const pickContact = async (target: 'doctor' | 'emergency') => {
+  const pickDoctorContact = async () => {
     try {
-      const current = await getPermissionsAsync();
-      if (current.status !== 'granted') {
-        const res = await requestPermissionsAsync();
-        if (res.status !== 'granted') return;
-      }
-      const picked = await Contact.presentPicker();
-      if (!picked) return;
-      const details = await picked.getDetails([
-        ContactField.FULL_NAME,
-        ContactField.GIVEN_NAME,
-        ContactField.FAMILY_NAME,
-        ContactField.PHONES,
-      ]);
-      const fullName =
-        details.fullName?.trim() ||
-        [details.givenName, details.familyName].filter(Boolean).join(' ').trim();
-      const phones = (details.phones ?? [])
-        .map((ph) => ({ label: ph.label ?? undefined, number: ph.number?.trim() ?? '' }))
-        .filter((ph) => ph.number.length > 0);
-      if (phones.length === 0) {
-        if (fullName) applyContact(target, fullName, '');
+      const res = await pickDeviceContact();
+      if (!res) return;
+      if (res.phones.length === 0) {
+        if (res.name) applyDoctorContact(res.name, '');
         return;
       }
-      if (phones.length === 1) {
-        applyContact(target, fullName, phones[0].number);
+      if (res.phones.length === 1) {
+        applyDoctorContact(res.name, res.phones[0].number);
         return;
       }
-      setPhoneChoice({ target, name: fullName, phones });
+      setPhoneChoice(res);
     } catch (e) {
       Alert.alert('Could not open contacts', e instanceof Error ? e.message : String(e));
     }
@@ -109,6 +79,7 @@ export default function HealthCard() {
 
   const save = async () => {
     if (hasErrors) return;
+    const synced = syncPrimaryEmergency(p.emergencyContacts);
     const health = {
       birthDate: hasBirth && p.birthDate && isValidDateKey(p.birthDate) ? p.birthDate : null,
       bloodGroup: p.bloodGroup,
@@ -116,8 +87,7 @@ export default function HealthCard() {
       conditions: parseList(conditions),
       doctorName: p.doctorName.trim(),
       doctorPhone: p.doctorPhone.trim(),
-      emergencyName: p.emergencyName.trim(),
-      emergencyPhone: p.emergencyPhone.trim(),
+      ...synced,
       healthNotes: p.healthNotes.slice(0, 1000),
     };
     setSaving(true);
@@ -221,7 +191,7 @@ export default function HealthCard() {
               icon="person-outline"
               kind="ghost"
               small
-              onPress={() => void pickContact('doctor')}
+              onPress={() => void pickDoctorContact()}
             />
           }
         >
@@ -246,46 +216,13 @@ export default function HealthCard() {
           value={p.doctorPhone}
           onChangeText={(t) => set('doctorPhone', t)}
           error={doctorPhoneError}
-          returnKeyType="next"
-          submitBehavior="submit"
-          onSubmitEditing={() => emergencyNameRef.current?.focus()}
+          returnKeyType="done"
         />
 
-        <SectionLabel
-          right={
-            <Button
-              title="Pick from contacts"
-              icon="person-outline"
-              kind="ghost"
-              small
-              onPress={() => void pickContact('emergency')}
-            />
-          }
-        >
-          Emergency contact
-        </SectionLabel>
-        <Field
-          ref={emergencyNameRef}
-          label="Name"
-          placeholder="e.g. Saheel (son)"
-          value={p.emergencyName}
-          onChangeText={(t) => set('emergencyName', t)}
-          error={emergencyNameError}
-          returnKeyType="next"
-          submitBehavior="submit"
-          onSubmitEditing={() => emergencyPhoneRef.current?.focus()}
-        />
-        <Field
-          ref={emergencyPhoneRef}
-          label="Phone"
-          placeholder="e.g. 9876543210"
-          keyboardType="phone-pad"
-          value={p.emergencyPhone}
-          onChangeText={(t) => set('emergencyPhone', t)}
-          error={emergencyPhoneError}
-          returnKeyType="next"
-          submitBehavior="submit"
-          onSubmitEditing={() => notesRef.current?.focus()}
+        <SectionLabel>Emergency contacts</SectionLabel>
+        <EmergencyContactsEditor
+          contacts={p.emergencyContacts}
+          onChange={(next) => setP((x) => (x ? { ...x, ...syncPrimaryEmergency(next) } : x))}
         />
 
         <SectionLabel>Notes</SectionLabel>
@@ -314,7 +251,7 @@ export default function HealthCard() {
               <Pressable
                 key={`${ph.number}-${idx}`}
                 onPress={() => {
-                  applyContact(phoneChoice.target, phoneChoice.name, ph.number);
+                  applyDoctorContact(phoneChoice.name, ph.number);
                   setPhoneChoice(null);
                 }}
                 style={{

@@ -161,8 +161,18 @@ components:
         conditions: { type: array, items: { type: string, maxLength: 60 }, maxItems: 20, example: ['Asthma'] }
         doctorName: { type: string, maxLength: 80 }
         doctorPhone: { type: string, maxLength: 20 }
-        emergencyName: { type: string, maxLength: 80 }
-        emergencyPhone: { type: string, maxLength: 20 }
+        emergencyName: { type: string, maxLength: 80, description: 'The first emergency contact, kept for older apps' }
+        emergencyPhone: { type: string, maxLength: 20, description: 'The first emergency contact, kept for older apps' }
+        emergencyContacts:
+          type: array
+          maxItems: 5
+          items:
+            type: object
+            required: [name, phone]
+            properties:
+              name: { type: string, maxLength: 80 }
+              phone: { type: string, maxLength: 20 }
+              relation: { type: string, maxLength: 40 }
         healthNotes: { type: string, maxLength: 1000 }
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }

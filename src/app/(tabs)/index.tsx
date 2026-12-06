@@ -4,7 +4,8 @@ import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 
-import { logDose, snoozeDose, undoDose } from '@/db/repo';
+import { logDose, snoozeDose, undoDose, updateSettings } from '@/db/repo';
+import { getEmergencyContacts } from '@/domain/health';
 import { indexLogs, isLowStock, occurrencesOnDay, occurrenceState } from '@/domain/schedule';
 import type { DoseLog, DoseOccurrence, Medicine, OccurrenceState } from '@/domain/types';
 import { addDays, dateKey, formatDay, formatTime12, parseSlot, timeOf } from '@/domain/time';
@@ -156,6 +157,25 @@ export default function Today() {
               <Text style={styles.progressSub}>All done for today.</Text>
             ) : null}
           </Card>
+
+          {profile && getEmergencyContacts(profile).length === 0 && settings.emergencyPromptDismissals < 3 ? (
+            <Card style={{ paddingVertical: space.md }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}>
+                <Ionicons name="call-outline" size={20} color={colors.danger} />
+                <Text style={[type.body, { flex: 1, fontWeight: '600' }]}>Add an emergency contact</Text>
+                <Button title="Add" small kind="secondary" onPress={() => router.push(`/health/${profile.id}`)} />
+                <Pressable
+                  onPress={() => void updateSettings({ emergencyPromptDismissals: settings.emergencyPromptDismissals + 1 })}
+                  hitSlop={8}
+                  accessibilityRole="button"
+                  accessibilityLabel="Dismiss"
+                  style={{ padding: 4 }}
+                >
+                  <Ionicons name="close" size={18} color={colors.inkSoft} />
+                </Pressable>
+              </View>
+            </Card>
+          ) : null}
 
           {view.soonAppt ? (
             <Card onPress={() => router.push(`/appointment/edit?id=${view.soonAppt?.id}`)} style={{ backgroundColor: colors.primarySoft, borderColor: '#BFE3DC' }}>

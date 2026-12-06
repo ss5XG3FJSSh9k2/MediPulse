@@ -2,7 +2,7 @@
 
 import { getDb } from './db';
 import { newId } from '@/domain/id';
-import type { DoseLog, DoseStatus, HealthInfo, Medicine, Profile, Settings } from '@/domain/types';
+import type { DoseLog, DoseStatus, EmergencyContact, HealthInfo, Medicine, Profile, Settings } from '@/domain/types';
 import { DEFAULT_SETTINGS, EMPTY_HEALTH } from '@/domain/types';
 import type { MedicineDraft } from '@/domain/validate';
 import type { Snooze } from '@/domain/reminderPlan';
@@ -19,7 +19,8 @@ type ProfileRow = {
   id: string; name: string; relation: string; color: string;
   created_at: string; updated_at: string; deleted_at: string | null;
   birth_date: string | null; blood_group: string; allergies: string; conditions: string;
-  doctor_name: string; doctor_phone: string; emergency_name: string; emergency_phone: string; health_notes: string;
+  doctor_name: string; doctor_phone: string; emergency_name: string; emergency_phone: string;
+  emergency_contacts: string; health_notes: string;
 };
 type MedicineRow = {
   id: string; profile_id: string; name: string; form: string; dose_amount: number; dose_unit: string;
@@ -43,6 +44,15 @@ function parseJsonArray<T>(s: string): T[] {
 }
 
 export function toProfile(r: ProfileRow): Profile {
+  const emergencyName = r.emergency_name ?? '';
+  const emergencyPhone = r.emergency_phone ?? '';
+  const parsedContacts = parseJsonArray<EmergencyContact>(r.emergency_contacts ?? '[]');
+  const emergencyContacts =
+    parsedContacts.length > 0
+      ? parsedContacts
+      : emergencyName.trim() || emergencyPhone.trim()
+        ? [{ name: emergencyName, phone: emergencyPhone, relation: '' }]
+        : [];
   return {
     id: r.id, name: r.name, relation: r.relation, color: r.color,
     createdAt: r.created_at, updatedAt: r.updated_at, deletedAt: r.deleted_at,
@@ -52,22 +62,26 @@ export function toProfile(r: ProfileRow): Profile {
     conditions: parseJsonArray<string>(r.conditions ?? '[]'),
     doctorName: r.doctor_name ?? '',
     doctorPhone: r.doctor_phone ?? '',
-    emergencyName: r.emergency_name ?? '',
-    emergencyPhone: r.emergency_phone ?? '',
+    emergencyName,
+    emergencyPhone,
+    emergencyContacts,
     healthNotes: r.health_notes ?? '',
   };
 }
 
 function healthParams(h: HealthInfo): (string | null)[] {
   const t = (v: string | null | undefined) => (v ?? '').trim();
-  const list = (v: string[] | null | undefined) => JSON.stringify(Array.isArray(v) ? v : []);
+  const list = (v: unknown[] | null | undefined) => JSON.stringify(Array.isArray(v) ? v : []);
+  const contacts = Array.isArray(h.emergencyContacts) ? h.emergencyContacts.slice(0, 5) : [];
+  const primaryName = contacts[0]?.name ?? h.emergencyName;
+  const primaryPhone = contacts[0]?.phone ?? h.emergencyPhone;
   return [
     h.birthDate ?? null, t(h.bloodGroup), list(h.allergies), list(h.conditions),
-    t(h.doctorName), t(h.doctorPhone), t(h.emergencyName), t(h.emergencyPhone), t(h.healthNotes),
+    t(h.doctorName), t(h.doctorPhone), t(primaryName), t(primaryPhone), list(contacts), t(h.healthNotes),
   ];
 }
 
-const HEALTH_COLS = 'birth_date, blood_group, allergies, conditions, doctor_name, doctor_phone, emergency_name, emergency_phone, health_notes';
+const HEALTH_COLS = 'birth_date, blood_group, allergies, conditions, doctor_name, doctor_phone, emergency_name, emergency_phone, emergency_contacts, health_notes';
 
 export function toMedicine(r: MedicineRow): Medicine {
   return {
@@ -164,7 +178,7 @@ export async function updateHealth(id: string, h: HealthInfo): Promise<void> {
   const db = await getDb();
   await db.runAsync(
     `UPDATE profiles SET birth_date = ?, blood_group = ?, allergies = ?, conditions = ?, doctor_name = ?, doctor_phone = ?,
-       emergency_name = ?, emergency_phone = ?, health_notes = ?, updated_at = ? WHERE id = ?`,
+       emergency_name = ?, emergency_phone = ?, emergency_contacts = ?, health_notes = ?, updated_at = ? WHERE id = ?`,
     ...healthParams(h), nowIso(), id,
   );
   emitDataChanged();
@@ -442,16 +456,52 @@ export async function applyServerChanges(c: ChangeSet): Promise<void> {
   const db = await getDb();
   await db.withTransactionAsync(async () => {
     for (const p of c.profiles) {
-      const h: HealthInfo = { ...EMPTY_HEALTH, ...p, allergies: p.allergies ?? [], conditions: p.conditions ?? [] };
+      let contacts: EmergencyContact[];
+      if (Array.isArray(p.emergencyContacts)) {
+        contacts = p.emergencyContacts.slice(0, 5);
+      } else {
+        // Server or backup does not know emergencyContacts yet: keep the phone's own list
+        // and only update its first contact if emergencyName/emergencyPhone changed.
+        const existing = await db.getFirstAsync<Pick<ProfileRow, 'emergency_name' | 'emergency_phone' | 'emergency_contacts'>>(
+          'SELECT emergency_name, emergency_phone, emergency_contacts FROM profiles WHERE id = ?',
+          p.id,
+        );
+        const existingList = existing ? parseJsonArray<EmergencyContact>(existing.emergency_contacts ?? '[]') : [];
+        const incomingName = (p.emergencyName ?? '').trim();
+        const incomingPhone = (p.emergencyPhone ?? '').trim();
+        if (existingList.length > 0) {
+          const changed =
+            incomingName !== (existing?.emergency_name ?? '').trim() ||
+            incomingPhone !== (existing?.emergency_phone ?? '').trim();
+          if (changed && (incomingName || incomingPhone)) {
+            contacts = [{ ...existingList[0], name: incomingName, phone: incomingPhone }, ...existingList.slice(1)];
+          } else {
+            contacts = existingList;
+          }
+        } else if (incomingName || incomingPhone) {
+          contacts = [{ name: incomingName, phone: incomingPhone, relation: '' }];
+        } else {
+          contacts = [];
+        }
+      }
+      const h: HealthInfo = {
+        ...EMPTY_HEALTH,
+        ...p,
+        allergies: p.allergies ?? [],
+        conditions: p.conditions ?? [],
+        emergencyContacts: contacts,
+        emergencyName: contacts[0]?.name ?? p.emergencyName ?? '',
+        emergencyPhone: contacts[0]?.phone ?? p.emergencyPhone ?? '',
+      };
       await db.runAsync(
         `INSERT INTO profiles (id, name, relation, color, created_at, updated_at, deleted_at, ${HEALTH_COLS})
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(id) DO UPDATE SET name = excluded.name, relation = excluded.relation, color = excluded.color,
            updated_at = excluded.updated_at, deleted_at = excluded.deleted_at,
            birth_date = excluded.birth_date, blood_group = excluded.blood_group, allergies = excluded.allergies,
            conditions = excluded.conditions, doctor_name = excluded.doctor_name, doctor_phone = excluded.doctor_phone,
            emergency_name = excluded.emergency_name, emergency_phone = excluded.emergency_phone,
-           health_notes = excluded.health_notes
+           emergency_contacts = excluded.emergency_contacts, health_notes = excluded.health_notes
          WHERE excluded.updated_at > profiles.updated_at`,
         p.id, p.name, p.relation, p.color, p.createdAt, p.updatedAt, p.deletedAt, ...healthParams(h),
       );

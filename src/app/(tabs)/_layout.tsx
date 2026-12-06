@@ -1,11 +1,13 @@
-import React from 'react';
-import { Alert, Linking, Pressable, StyleSheet, View } from 'react-native';
+import React, { useState } from 'react';
+import { Alert, Linking, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { router, Tabs } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { getEmergencyContacts } from '@/domain/health';
 import { useAppData } from '@/state/useData';
-import { colors, space } from '@/ui/theme';
+import { Button } from '@/ui/components';
+import { colors, radius, space, type } from '@/ui/theme';
 
 type IconName = React.ComponentProps<typeof Ionicons>['name'];
 
@@ -19,35 +21,55 @@ function icon(name: IconName) {
 function EmergencyHeaderButton() {
   const insets = useSafeAreaInsets();
   const { data } = useAppData(1);
+  const [menuOpen, setMenuOpen] = useState(false);
   const profile = data?.profile ?? null;
   if (!profile) return null;
 
+  const contacts = getEmergencyContacts(profile).filter((c) => c.phone);
+
   const dial = (phone: string) => {
+    setMenuOpen(false);
     Linking.openURL(`tel:${phone}`).catch(() => Alert.alert('Could not open the dialer', phone));
   };
 
-  const onLongPress = () => {
-    const buttons: { text: string; style?: 'cancel' | 'destructive' | 'default'; onPress?: () => void }[] = [];
-    if (profile.emergencyPhone) {
-      const label = profile.emergencyName.trim() ? `Call ${profile.emergencyName.trim()}` : 'Call emergency contact';
-      buttons.push({ text: label, onPress: () => dial(profile.emergencyPhone) });
-    }
-    buttons.push({ text: 'Call 112', onPress: () => dial('112') });
-    buttons.push({ text: 'Cancel', style: 'cancel' });
-    Alert.alert('Emergency call', profile.name, buttons);
-  };
-
   return (
-    <Pressable
-      onPress={() => router.push(`/emergency/${profile.id}`)}
-      onLongPress={onLongPress}
-      style={({ pressed }) => [styles.sos, { top: insets.top + space.lg, opacity: pressed ? 0.8 : 1 }]}
-      accessibilityRole="button"
-      accessibilityLabel="Emergency card"
-      hitSlop={8}
-    >
-      <Ionicons name="medkit" size={20} color="#FFFFFF" />
-    </Pressable>
+    <>
+      <Pressable
+        onPress={() => router.push(`/emergency/${profile.id}`)}
+        onLongPress={() => setMenuOpen(true)}
+        style={({ pressed }) => [styles.sos, { top: insets.top + space.lg, opacity: pressed ? 0.8 : 1 }]}
+        accessibilityRole="button"
+        accessibilityLabel="Emergency card"
+        hitSlop={8}
+      >
+        <Ionicons name="medkit" size={20} color="#FFFFFF" />
+      </Pressable>
+      <Modal visible={menuOpen} transparent animationType="fade" onRequestClose={() => setMenuOpen(false)}>
+        <Pressable
+          style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.45)', justifyContent: 'center', padding: space.xl }}
+          onPress={() => setMenuOpen(false)}
+        >
+          <Pressable
+            style={{ backgroundColor: colors.surface, borderRadius: radius.lg, padding: space.lg, gap: space.sm }}
+            onPress={() => undefined}
+          >
+            <Text style={type.h2}>Emergency call</Text>
+            <Text style={[type.small, { marginBottom: space.xs }]}>{profile.name}</Text>
+            {contacts.map((c, idx) => (
+              <Button
+                key={`${c.phone}-${idx}`}
+                title={c.name ? `Call ${c.name}${c.relation ? ` (${c.relation.toLowerCase()})` : ''}` : 'Call emergency contact'}
+                icon={idx === 0 ? 'call' : 'call-outline'}
+                kind={idx === 0 ? 'danger' : 'secondary'}
+                onPress={() => dial(c.phone)}
+              />
+            ))}
+            <Button title="Call 112" icon="alert-circle-outline" kind="ghost" onPress={() => dial('112')} />
+            <Button title="Cancel" kind="ghost" onPress={() => setMenuOpen(false)} />
+          </Pressable>
+        </Pressable>
+      </Modal>
+    </>
   );
 }
 

@@ -4,7 +4,7 @@ import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 
 import { getProfile, getSettings, listMedicines, listProfiles, updateSettings } from '@/db/repo';
-import { ageFrom, uniqueMedicines } from '@/domain/health';
+import { ageFrom, getEmergencyContacts, uniqueMedicines } from '@/domain/health';
 import type { Medicine, Profile } from '@/domain/types';
 import { emergencyText, pinEmergencyCard, unpinEmergencyCard } from '@/notify/reminders';
 import { onDataChanged } from '@/state/events';
@@ -56,7 +56,8 @@ export default function EmergencyCard() {
   }
 
   const age = ageFrom(p.birthDate, new Date());
-  const empty = !p.bloodGroup && !p.allergies.length && !p.conditions.length && !p.emergencyPhone && !p.doctorPhone;
+  const contacts = getEmergencyContacts(p);
+  const empty = !p.bloodGroup && !p.allergies.length && !p.conditions.length && contacts.length === 0 && !p.doctorPhone;
 
   const togglePin = async (on: boolean) => {
     if (on) {
@@ -151,16 +152,22 @@ export default function EmergencyCard() {
         </Card>
       ) : null}
 
-      {p.emergencyPhone ? (
-        <View style={{ marginBottom: space.md }}>
-          <Button
-            title={p.emergencyName.trim() ? `Call ${p.emergencyName.trim()} (emergency contact)` : 'Call emergency contact'}
-            icon="call"
-            kind="danger"
-            onPress={() => call(p.emergencyPhone)}
-          />
-          <Text style={[type.small, { textAlign: 'center', marginTop: 4 }]}>{p.emergencyPhone}</Text>
-        </View>
+      {contacts.length > 0 ? (
+        contacts.map((c, idx) => (
+          <View key={`${c.phone}-${idx}`} style={{ marginBottom: space.md }}>
+            <Button
+              title={
+                c.name.trim()
+                  ? `Call ${c.name.trim()}${c.relation ? ` (${c.relation.toLowerCase()})` : idx === 0 ? ' (emergency contact)' : ''}`
+                  : 'Call emergency contact'
+              }
+              icon={idx === 0 ? 'call' : 'call-outline'}
+              kind={idx === 0 ? 'danger' : 'secondary'}
+              onPress={() => call(c.phone)}
+            />
+            <Text style={[type.small, { textAlign: 'center', marginTop: 4 }]}>{c.phone}</Text>
+          </View>
+        ))
       ) : (
         <Button
           title="Add an emergency contact"

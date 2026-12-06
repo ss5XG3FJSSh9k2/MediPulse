@@ -414,3 +414,21 @@ test('uniqueMedicines keeps the first medicine per name case-insensitively', asy
     ['1', '3'],
   );
 });
+
+test('syncPrimaryEmergency and getEmergencyContacts', async () => {
+  const { syncPrimaryEmergency, getEmergencyContacts } = await import('./health');
+  const synced = syncPrimaryEmergency([
+    { name: ' Saheel ', phone: ' 9876543210 ', relation: 'Son' },
+    { name: 'Amina', phone: '9123456780', relation: 'Spouse' },
+    { name: 'C3', phone: '9000000003', relation: 'Friend' },
+    { name: 'C4', phone: '9000000004', relation: 'Friend' },
+    { name: 'C5', phone: '9000000005', relation: 'Friend' },
+    { name: 'C6', phone: '9000000006', relation: 'Friend' },
+  ]);
+  assert.equal(synced.emergencyContacts.length, 5);
+  assert.equal(synced.emergencyName, 'Saheel');
+  assert.equal(synced.emergencyPhone, '9876543210');
+
+  const legacy = getEmergencyContacts({ emergencyContacts: [], emergencyName: 'Rao', emergencyPhone: '9876500000' });
+  assert.deepEqual(legacy, [{ name: 'Rao', phone: '9876500000', relation: '' }]);
+});
