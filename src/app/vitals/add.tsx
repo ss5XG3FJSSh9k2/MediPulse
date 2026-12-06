@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Alert, KeyboardAvoidingView, Platform, Text, View } from 'react-native';
+import { Alert, Text, View } from 'react-native';
 import { router, Stack, useFocusEffect, useLocalSearchParams } from 'expo-router';
 
 import { addRecord, addVital, getSettings, listProfiles } from '@/db/repo';
@@ -19,7 +19,7 @@ import {
   type SugarContext,
   type VitalKind,
 } from '@/domain/vitals';
-import { Button, Chip, ChipRow, DateButton, Field, FieldLabel, Pill, Screen, TimeButton, ToggleRow } from '@/ui/components';
+import { Button, Chip, ChipRow, DateButton, Field, FieldLabel, type InputRef, Pill, Screen, TimeButton, ToggleRow } from '@/ui/components';
 import { FLAG_COLORS } from '@/ui/labels';
 import { colors, space, type } from '@/ui/theme';
 
@@ -48,6 +48,8 @@ export default function AddVital() {
   const [scan, setScan] = useState<{ found: boolean; warnings: string[] } | null>(null);
   const [pulse, setPulse] = useState<number | null>(null);
   const [savePulse, setSavePulse] = useState(true);
+  const lowerRef = useRef<InputRef>(null);
+  const noteRef = useRef<InputRef>(null);
 
   // Picks up a photo (and maybe numbers) from the scan screen when this form opens or comes back into view.
   useFocusEffect(
@@ -147,7 +149,7 @@ export default function AddVital() {
   };
 
   return (
-    <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+    <>
       <Stack.Screen options={{ title: 'Log a reading' }} />
       <Screen edges={['bottom']} footer={<Button title="Save reading" onPress={save} loading={saving} disabled={!a || !profileId} />}>
         {profiles.length > 1 ? (
@@ -204,10 +206,30 @@ export default function AddVital() {
         {kind === 'bp' ? (
           <View style={{ flexDirection: 'row', gap: space.md }}>
             <View style={{ flex: 1 }}>
-              <Field label="Upper (systolic)" placeholder="120" keyboardType="number-pad" value={a} onChangeText={setA} autoFocus />
+              <Field
+                label="Upper (systolic)"
+                placeholder="120"
+                keyboardType="number-pad"
+                value={a}
+                onChangeText={setA}
+                autoFocus
+                returnKeyType="next"
+                submitBehavior="submit"
+                onSubmitEditing={() => lowerRef.current?.focus()}
+              />
             </View>
             <View style={{ flex: 1 }}>
-              <Field label="Lower (diastolic)" placeholder="80" keyboardType="number-pad" value={b} onChangeText={setB} />
+              <Field
+                ref={lowerRef}
+                label="Lower (diastolic)"
+                placeholder="80"
+                keyboardType="number-pad"
+                value={b}
+                onChangeText={setB}
+                returnKeyType="next"
+                submitBehavior="submit"
+                onSubmitEditing={() => noteRef.current?.focus()}
+              />
             </View>
           </View>
         ) : (
@@ -218,6 +240,9 @@ export default function AddVital() {
             value={a}
             onChangeText={setA}
             autoFocus
+            returnKeyType="next"
+            submitBehavior="submit"
+            onSubmitEditing={() => noteRef.current?.focus()}
           />
         )}
         {kind === 'bp' && pulse !== null ? (
@@ -251,7 +276,7 @@ export default function AddVital() {
           <DateButton value={day} onChange={setDay} />
           <TimeButton value={time} onChange={setTime} />
         </View>
-        <Field label="Note (optional)" placeholder="e.g. after a walk" value={note} onChangeText={setNote} />
+        <Field ref={noteRef} label="Note (optional)" placeholder="e.g. after a walk" value={note} onChangeText={setNote} returnKeyType="done" />
 
         <FieldLabel>Photo of the machine (optional)</FieldLabel>
         {photo ? (
@@ -269,6 +294,6 @@ export default function AddVital() {
           <Button title="Gallery" icon="image-outline" kind="ghost" small onPress={() => void addPhoto('gallery')} style={{ flex: 1 }} />
         </View>
       </Screen>
-    </KeyboardAvoidingView>
+    </>
   );
 }

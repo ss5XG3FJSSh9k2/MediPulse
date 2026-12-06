@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Alert, KeyboardAvoidingView, Platform, StyleSheet, Text, View } from 'react-native';
+import { Alert, StyleSheet, Text, View } from 'react-native';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
@@ -9,7 +9,7 @@ import { defaultTitle, RECORD_KINDS, type RecordKind } from '@/domain/records';
 import type { Profile } from '@/domain/types';
 import { dateKey, formatDay, parseDateKey } from '@/domain/time';
 import { discardFile, pickFile, pickPhoto, recordUri, takePhoto, type PickedFile } from '@/records/files';
-import { Button, Chip, ChipRow, DateButton, Field, FieldLabel, Screen } from '@/ui/components';
+import { Button, Chip, ChipRow, DateButton, Field, FieldLabel, type InputRef, Screen } from '@/ui/components';
 import { colors, radius, space, type } from '@/ui/theme';
 
 export default function AddRecord() {
@@ -25,6 +25,7 @@ export default function AddRecord() {
   const [saving, setSaving] = useState(false);
   const saved = useRef(false);
   const fileRef = useRef<PickedFile | null>(null);
+  const notesRef = useRef<InputRef>(null);
 
   useEffect(() => {
     void Promise.all([getSettings(), listProfiles()]).then(([s, ps]) => {
@@ -75,7 +76,7 @@ export default function AddRecord() {
   };
 
   return (
-    <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+    <>
       <Stack.Screen options={{ title: 'Add a record' }} />
       <Screen edges={['bottom']} footer={<Button title="Save record" onPress={save} loading={saving} disabled={!file || !profileId} />}>
         {file ? (
@@ -122,14 +123,25 @@ export default function AddRecord() {
           placeholder={defaultTitle(kind, formatDay(parseDateKey(date)))}
           value={title}
           onChangeText={setTitle}
+          returnKeyType="next"
+          submitBehavior="submit"
+          onSubmitEditing={() => notesRef.current?.focus()}
         />
         <FieldLabel>Date of the report</FieldLabel>
         <View style={{ marginBottom: space.lg }}>
           <DateButton value={date} onChange={(k) => setDate(k > dateKey(new Date()) ? dateKey(new Date()) : k)} />
         </View>
-        <Field label="Notes (optional)" placeholder="e.g. HbA1c 6.8, doctor said repeat in 3 months" value={notes} onChangeText={setNotes} multiline style={{ minHeight: 70, textAlignVertical: 'top' }} />
+        <Field
+          ref={notesRef}
+          label="Notes (optional)"
+          placeholder="e.g. HbA1c 6.8, doctor said repeat in 3 months"
+          value={notes}
+          onChangeText={setNotes}
+          multiline
+          style={{ minHeight: 70, textAlignVertical: 'top' }}
+        />
       </Screen>
-    </KeyboardAvoidingView>
+    </>
   );
 }
 

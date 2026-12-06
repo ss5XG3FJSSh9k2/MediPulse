@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from 'react';
-import { Alert, KeyboardAvoidingView, Platform, Text } from 'react-native';
+import React, { useEffect, useRef, useState } from 'react';
+import { Alert, Text } from 'react-native';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 
 import { getProfile, getSettings, listMedicines, updateHealth } from '@/db/repo';
@@ -7,7 +7,7 @@ import { BLOOD_GROUPS, joinList, parseList } from '@/domain/health';
 import type { Profile } from '@/domain/types';
 import { dateKey, isValidDateKey } from '@/domain/time';
 import { pinEmergencyCard } from '@/notify/reminders';
-import { Button, Chip, ChipRow, DateButton, Field, FieldLabel, Screen, SectionLabel, ToggleRow } from '@/ui/components';
+import { Button, Chip, ChipRow, DateButton, Field, FieldLabel, type InputRef, Screen, SectionLabel, ToggleRow } from '@/ui/components';
 import { colors, space, type } from '@/ui/theme';
 
 function cleanPhone(s: string): string {
@@ -21,6 +21,12 @@ export default function HealthCard() {
   const [conditions, setConditions] = useState('');
   const [hasBirth, setHasBirth] = useState(false);
   const [saving, setSaving] = useState(false);
+  const conditionsRef = useRef<InputRef>(null);
+  const doctorNameRef = useRef<InputRef>(null);
+  const doctorPhoneRef = useRef<InputRef>(null);
+  const emergencyNameRef = useRef<InputRef>(null);
+  const emergencyPhoneRef = useRef<InputRef>(null);
+  const notesRef = useRef<InputRef>(null);
 
   useEffect(() => {
     void getProfile(id).then((x) => {
@@ -65,7 +71,7 @@ export default function HealthCard() {
   };
 
   return (
-    <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+    <>
       <Stack.Screen options={{ title: `${p.name}'s health card` }} />
       <Screen edges={['bottom']} footer={<Button title="Save health card" onPress={save} loading={saving} />}>
         <Text style={[type.small, { marginBottom: space.lg }]}>
@@ -100,25 +106,71 @@ export default function HealthCard() {
           value={allergies}
           onChangeText={setAllergies}
           hint="Separate with commas. Medic warns you if a new medicine might match one."
+          returnKeyType="next"
+          submitBehavior="submit"
+          onSubmitEditing={() => conditionsRef.current?.focus()}
         />
         <Field
+          ref={conditionsRef}
           label="Conditions"
           placeholder="e.g. Type 2 diabetes, asthma"
           value={conditions}
           onChangeText={setConditions}
           hint="Separate with commas."
+          returnKeyType="next"
+          submitBehavior="submit"
+          onSubmitEditing={() => doctorNameRef.current?.focus()}
         />
 
         <SectionLabel>Doctor</SectionLabel>
-        <Field label="Doctor's name" placeholder="e.g. Dr. Rao" value={p.doctorName} onChangeText={(t) => set('doctorName', t)} />
-        <Field label="Doctor's phone" placeholder="e.g. 9876543210" keyboardType="phone-pad" value={p.doctorPhone} onChangeText={(t) => set('doctorPhone', t)} />
+        <Field
+          ref={doctorNameRef}
+          label="Doctor's name"
+          placeholder="e.g. Dr. Rao"
+          value={p.doctorName}
+          onChangeText={(t) => set('doctorName', t)}
+          returnKeyType="next"
+          submitBehavior="submit"
+          onSubmitEditing={() => doctorPhoneRef.current?.focus()}
+        />
+        <Field
+          ref={doctorPhoneRef}
+          label="Doctor's phone"
+          placeholder="e.g. 9876543210"
+          keyboardType="phone-pad"
+          value={p.doctorPhone}
+          onChangeText={(t) => set('doctorPhone', t)}
+          returnKeyType="next"
+          submitBehavior="submit"
+          onSubmitEditing={() => emergencyNameRef.current?.focus()}
+        />
 
         <SectionLabel>Emergency contact</SectionLabel>
-        <Field label="Name" placeholder="e.g. Saheel (son)" value={p.emergencyName} onChangeText={(t) => set('emergencyName', t)} />
-        <Field label="Phone" placeholder="e.g. 9876543210" keyboardType="phone-pad" value={p.emergencyPhone} onChangeText={(t) => set('emergencyPhone', t)} />
+        <Field
+          ref={emergencyNameRef}
+          label="Name"
+          placeholder="e.g. Saheel (son)"
+          value={p.emergencyName}
+          onChangeText={(t) => set('emergencyName', t)}
+          returnKeyType="next"
+          submitBehavior="submit"
+          onSubmitEditing={() => emergencyPhoneRef.current?.focus()}
+        />
+        <Field
+          ref={emergencyPhoneRef}
+          label="Phone"
+          placeholder="e.g. 9876543210"
+          keyboardType="phone-pad"
+          value={p.emergencyPhone}
+          onChangeText={(t) => set('emergencyPhone', t)}
+          returnKeyType="next"
+          submitBehavior="submit"
+          onSubmitEditing={() => notesRef.current?.focus()}
+        />
 
         <SectionLabel>Notes</SectionLabel>
         <Field
+          ref={notesRef}
           label="Anything else a doctor should know"
           placeholder="e.g. Pacemaker since 2021. Wears glasses."
           value={p.healthNotes}
@@ -127,6 +179,6 @@ export default function HealthCard() {
           style={{ minHeight: 90, textAlignVertical: 'top' }}
         />
       </Screen>
-    </KeyboardAvoidingView>
+    </>
   );
 }

@@ -1,5 +1,5 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { Alert, KeyboardAvoidingView, Platform, Pressable, Text, View } from 'react-native';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Alert, Pressable, Text, View } from 'react-native';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 
 import { createMedicine, getMedicine, getSettings, listProfiles, updateMedicine } from '@/db/repo';
@@ -16,6 +16,7 @@ import {
   DateButton,
   Field,
   FieldLabel,
+  type InputRef,
   Screen,
   SectionLabel,
   Stepper,
@@ -64,6 +65,8 @@ function numOrNull(s: string): number | null {
 
 export default function EditMedicine() {
   const { id } = useLocalSearchParams<{ id?: string }>();
+  const strengthRef = useRef<InputRef>(null);
+  const refillRef = useRef<InputRef>(null);
   const [draft, setDraft] = useState<MedicineDraft | null>(null);
   const [profiles, setProfiles] = useState<Profile[]>([]);
   const [stockText, setStockText] = useState('');
@@ -172,7 +175,7 @@ export default function EditMedicine() {
   };
 
   return (
-    <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+    <>
       <Stack.Screen options={{ title: id ? 'Edit medicine' : 'Add medicine' }} />
       <Screen edges={['bottom']} footer={<Button title={id ? 'Save changes' : 'Save medicine'} onPress={save} loading={saving} />}>
         {profiles.length > 1 ? (
@@ -193,6 +196,9 @@ export default function EditMedicine() {
           onChangeText={(t) => set('name', t)}
           error={errors.name}
           autoCapitalize="words"
+          returnKeyType="next"
+          submitBehavior="submit"
+          onSubmitEditing={() => strengthRef.current?.focus()}
         />
         {(() => {
           const owner = profiles.find((p) => p.id === draft.profileId);
@@ -204,10 +210,12 @@ export default function EditMedicine() {
           ) : null;
         })()}
         <Field
+          ref={strengthRef}
           label="Strength (optional)"
           placeholder="e.g. 500 mg"
           value={draft.strength}
           onChangeText={(t) => set('strength', t)}
+          returnKeyType="done"
         />
 
         <FieldLabel>Type</FieldLabel>
@@ -375,14 +383,19 @@ export default function EditMedicine() {
           onChangeText={setStockText}
           error={errors.stock}
           hint="Each dose you take is subtracted."
+          returnKeyType="next"
+          submitBehavior="submit"
+          onSubmitEditing={() => refillRef.current?.focus()}
         />
         <Field
+          ref={refillRef}
           label="Remind me to refill at"
           placeholder="e.g. 5"
           keyboardType="decimal-pad"
           value={refillText}
           onChangeText={setRefillText}
           error={errors.refillAt}
+          returnKeyType="done"
         />
 
         <SectionLabel>Look and notes</SectionLabel>
@@ -417,6 +430,6 @@ export default function EditMedicine() {
           {"Medic is a reminder tool. Always follow your doctor's or pharmacist's instructions."}
         </Text>
       </Screen>
-    </KeyboardAvoidingView>
+    </>
   );
 }

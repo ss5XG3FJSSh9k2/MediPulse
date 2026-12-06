@@ -5,7 +5,6 @@ import {
   ActivityIndicator,
   Platform,
   Pressable,
-  ScrollView,
   StyleSheet,
   Switch,
   Text,
@@ -15,7 +14,8 @@ import {
   type TextInputProps,
   type ViewStyle,
 } from 'react-native';
-import { SafeAreaView, type Edge } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets, type Edge } from 'react-native-safe-area-context';
+import { KeyboardAwareScrollView, KeyboardStickyView } from 'react-native-keyboard-controller';
 import { Ionicons } from '@expo/vector-icons';
 import DateTimePicker, { DateTimePickerAndroid } from '@react-native-community/datetimepicker';
 
@@ -23,6 +23,7 @@ import { colors, radius, space, type } from './theme';
 import { dateKey, formatDay, formatTime12, parseDateKey, timeOf } from '@/domain/time';
 
 export type IconName = React.ComponentProps<typeof Ionicons>['name'];
+export type InputRef = React.ComponentRef<typeof TextInput>;
 
 export function Screen({
   children,
@@ -35,16 +36,27 @@ export function Screen({
   edges?: Edge[];
   footer?: React.ReactNode;
 }) {
+  const insets = useSafeAreaInsets();
+  const stickyOffset = edges.includes('bottom') ? insets.bottom : 0;
   return (
     <SafeAreaView style={styles.screen} edges={edges}>
       {scroll ? (
-        <ScrollView contentContainerStyle={styles.scrollBody} keyboardShouldPersistTaps="handled">
+        <KeyboardAwareScrollView
+          contentContainerStyle={styles.scrollBody}
+          keyboardShouldPersistTaps="handled"
+          bottomOffset={24}
+          extraKeyboardSpace={footer ? 84 : 0}
+        >
           {children}
-        </ScrollView>
+        </KeyboardAwareScrollView>
       ) : (
         <View style={[styles.scrollBody, { flex: 1 }]}>{children}</View>
       )}
-      {footer ? <View style={styles.footer}>{footer}</View> : null}
+      {footer ? (
+        <KeyboardStickyView offset={{ closed: 0, opened: stickyOffset }}>
+          <View style={styles.footer}>{footer}</View>
+        </KeyboardStickyView>
+      ) : null}
     </SafeAreaView>
   );
 }
@@ -170,16 +182,47 @@ export function Field({
   label,
   error,
   hint,
+  secureToggle,
+  secureTextEntry,
+  ref,
   ...input
-}: TextInputProps & { label: string; error?: string; hint?: string }) {
+}: TextInputProps & {
+  label: string;
+  error?: string;
+  hint?: string;
+  secureToggle?: boolean;
+  ref?: React.Ref<InputRef>;
+}) {
+  const [revealed, setRevealed] = useState(false);
+  const isSecure = secureToggle ? !revealed : secureTextEntry;
   return (
     <View style={{ marginBottom: space.lg }}>
       <Text style={styles.fieldLabel}>{label}</Text>
-      <TextInput
-        placeholderTextColor={colors.inkFaint}
-        {...input}
-        style={[styles.input, error ? { borderColor: colors.danger } : null, input.style]}
-      />
+      <View style={secureToggle ? styles.inputWrap : undefined}>
+        <TextInput
+          ref={ref}
+          placeholderTextColor={colors.inkFaint}
+          {...input}
+          secureTextEntry={isSecure}
+          style={[
+            styles.input,
+            secureToggle ? { paddingRight: 44 } : null,
+            error ? { borderColor: colors.danger } : null,
+            input.style,
+          ]}
+        />
+        {secureToggle ? (
+          <Pressable
+            onPress={() => setRevealed((v) => !v)}
+            style={styles.eyeBtn}
+            hitSlop={8}
+            accessibilityRole="button"
+            accessibilityLabel={revealed ? 'Hide password' : 'Show password'}
+          >
+            <Ionicons name={revealed ? 'eye-off-outline' : 'eye-outline'} size={20} color={colors.inkSoft} />
+          </Pressable>
+        ) : null}
+      </View>
       {error ? <Text style={styles.error}>{error}</Text> : hint ? <Text style={styles.hint}>{hint}</Text> : null}
     </View>
   );
@@ -283,16 +326,63 @@ export function Stepper({
   step?: number;
   suffix?: string;
 }) {
+  const [editing, setEditing] = useState(false);
+  const [draftText, setDraftText] = useState('');
+  const isWhole = Number.isInteger(step) && Number.isInteger(min);
+  const decimals = isWhole ? 0 : Math.max(0, (step.toString().split('.')[1] || '').length);
+  const factor = 10 ** decimals;
+
   const set = (v: number) => onChange(Math.min(max, Math.max(min, Math.round(v * 100) / 100)));
+
+  const startEdit = () => {
+    setDraftText(String(value));
+    setEditing(true);
+  };
+
+  const commit = () => {
+    setEditing(false);
+    const trimmed = draftText.trim().replace(',', '.');
+    if (!trimmed) return;
+    const parsed = Number(trimmed);
+    if (!Number.isFinite(parsed)) return;
+    const clamped = Math.min(max, Math.max(min, parsed));
+    onChange(Math.round(clamped * factor) / factor);
+  };
+
   return (
     <View style={styles.stepper}>
       <Pressable onPress={() => set(value - step)} style={styles.stepBtn} accessibilityLabel="Decrease">
         <Ionicons name="remove" size={20} color={colors.primary} />
       </Pressable>
-      <Text style={styles.stepValue}>
-        {value}
-        {suffix ? ` ${suffix}` : ''}
-      </Text>
+      {editing ? (
+        <View style={styles.stepCenter}>
+          <TextInput
+            style={[styles.stepValue, styles.stepInput]}
+            value={draftText}
+            onChangeText={setDraftText}
+            keyboardType={isWhole ? 'number-pad' : 'decimal-pad'}
+            returnKeyType="done"
+            autoFocus
+            selectTextOnFocus
+            onBlur={commit}
+            onSubmitEditing={commit}
+            accessibilityLabel={suffix ? `${value} ${suffix}` : String(value)}
+          />
+          {suffix ? <Text style={styles.stepSuffix}>{suffix}</Text> : null}
+        </View>
+      ) : (
+        <Pressable
+          onPress={startEdit}
+          style={styles.stepCenter}
+          accessibilityRole="button"
+          accessibilityLabel={`Edit number ${value}${suffix ? ` ${suffix}` : ''}`}
+        >
+          <Text style={styles.stepValue}>
+            {value}
+            {suffix ? ` ${suffix}` : ''}
+          </Text>
+        </Pressable>
+      )}
       <Pressable onPress={() => set(value + step)} style={styles.stepBtn} accessibilityLabel="Increase">
         <Ionicons name="add" size={20} color={colors.primary} />
       </Pressable>
@@ -423,6 +513,16 @@ const styles = StyleSheet.create({
   chipText: { fontSize: 14, fontWeight: '600', color: colors.ink },
   chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm, marginBottom: space.lg },
   fieldLabel: { fontSize: 14, fontWeight: '600', color: colors.ink, marginBottom: 6 },
+  inputWrap: { position: 'relative', justifyContent: 'center' },
+  eyeBtn: {
+    position: 'absolute',
+    right: 4,
+    top: 0,
+    bottom: 0,
+    width: 40,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   input: {
     backgroundColor: colors.surface,
     borderWidth: 1,
@@ -465,7 +565,10 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surface,
   },
   stepBtn: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
-  stepValue: { minWidth: 64, textAlign: 'center', fontSize: 16, fontWeight: '600', color: colors.ink },
+  stepCenter: { minWidth: 64, paddingHorizontal: 6, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4 },
+  stepValue: { textAlign: 'center', fontSize: 16, fontWeight: '600', color: colors.ink },
+  stepInput: { minWidth: 40, paddingVertical: 6, paddingHorizontal: 4, borderBottomWidth: 1, borderBottomColor: colors.primary },
+  stepSuffix: { fontSize: 15, fontWeight: '600', color: colors.inkSoft },
   timeRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
   timeBtn: {
     flexDirection: 'row',

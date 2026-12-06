@@ -1,11 +1,11 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { Alert, Text, View } from 'react-native';
 
 import { getSettings, updateSettings } from '@/db/repo';
 import { api } from '@/sync/api';
 import { signOut, syncNow } from '@/sync/sync';
 import { useAppData } from '@/state/useData';
-import { Button, Card, Chip, ChipRow, Field, Screen } from '@/ui/components';
+import { Button, Card, Chip, ChipRow, Field, type InputRef, Screen } from '@/ui/components';
 import { colors, space, type } from '@/ui/theme';
 
 export default function SyncScreen() {
@@ -16,6 +16,9 @@ export default function SyncScreen() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
+  const nameRef = useRef<InputRef>(null);
+  const emailRef = useRef<InputRef>(null);
+  const passwordRef = useRef<InputRef>(null);
 
   if (!data) return <Screen edges={['bottom']}>{null}</Screen>;
   const s = data.settings;
@@ -104,10 +107,43 @@ export default function SyncScreen() {
         autoCapitalize="none"
         autoCorrect={false}
         keyboardType="url"
+        returnKeyType="next"
+        submitBehavior="submit"
+        onSubmitEditing={() => (mode === 'register' ? nameRef.current?.focus() : emailRef.current?.focus())}
       />
-      {mode === 'register' ? <Field label="Name" value={name} onChangeText={setName} /> : null}
-      <Field label="Email" value={email} onChangeText={setEmail} autoCapitalize="none" keyboardType="email-address" autoComplete="email" />
-      <Field label="Password" value={password} onChangeText={setPassword} secureTextEntry autoComplete="password" />
+      {mode === 'register' ? (
+        <Field
+          ref={nameRef}
+          label="Name"
+          value={name}
+          onChangeText={setName}
+          returnKeyType="next"
+          submitBehavior="submit"
+          onSubmitEditing={() => emailRef.current?.focus()}
+        />
+      ) : null}
+      <Field
+        ref={emailRef}
+        label="Email"
+        value={email}
+        onChangeText={setEmail}
+        autoCapitalize="none"
+        keyboardType="email-address"
+        autoComplete="email"
+        returnKeyType="next"
+        submitBehavior="submit"
+        onSubmitEditing={() => passwordRef.current?.focus()}
+      />
+      <Field
+        ref={passwordRef}
+        label="Password"
+        value={password}
+        onChangeText={setPassword}
+        secureToggle
+        autoComplete="password"
+        returnKeyType="done"
+        onSubmitEditing={signIn}
+      />
       <View>
         <Button title={mode === 'login' ? 'Sign in' : 'Create account'} onPress={signIn} loading={busy} />
       </View>

@@ -3,6 +3,7 @@ import { ActivityIndicator, AppState, StyleSheet, Text, View } from 'react-nativ
 import { Stack, router } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { KeyboardProvider } from 'react-native-keyboard-controller';
 import * as Notifications from 'expo-notifications';
 
 import { getDb } from '@/db/db';
@@ -86,8 +87,9 @@ export default function RootLayout() {
   }
 
   return (
-    <SafeAreaProvider>
-      <StatusBar style="dark" />
+    <KeyboardProvider>
+      <SafeAreaProvider>
+        <StatusBar style="dark" />
       <Stack
         screenOptions={{
           headerShadowVisible: false,
@@ -121,6 +123,7 @@ export default function RootLayout() {
           <ActivityIndicator color={colors.primary} />
         </View>
       ) : null}
-    </SafeAreaProvider>
+      </SafeAreaProvider>
+    </KeyboardProvider>
   );
 }

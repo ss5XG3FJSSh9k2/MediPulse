@@ -1,12 +1,12 @@
-import React, { useEffect, useState } from 'react';
-import { Alert, KeyboardAvoidingView, Platform, Text, View } from 'react-native';
+import React, { useEffect, useRef, useState } from 'react';
+import { Alert, Text, View } from 'react-native';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 
 import { deleteAppointment, getAppointment, getProfile, getSettings, listProfiles, saveAppointment, setAppointmentDone } from '@/db/repo';
 import type { Appointment } from '@/domain/appointments';
 import type { Profile } from '@/domain/types';
 import { addDays, dateKey, parseSlot } from '@/domain/time';
-import { Button, Chip, ChipRow, DateButton, Field, FieldLabel, Screen, TimeButton } from '@/ui/components';
+import { Button, Chip, ChipRow, DateButton, Field, FieldLabel, type InputRef, Screen, TimeButton } from '@/ui/components';
 import { space, type } from '@/ui/theme';
 
 export default function EditAppointment() {
@@ -22,6 +22,8 @@ export default function EditAppointment() {
   const [notes, setNotes] = useState('');
   const [error, setError] = useState<string | undefined>();
   const [saving, setSaving] = useState(false);
+  const doctorRef = useRef<InputRef>(null);
+  const placeRef = useRef<InputRef>(null);
 
   useEffect(() => {
     (async () => {
@@ -82,7 +84,7 @@ export default function EditAppointment() {
     ]);
 
   return (
-    <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+    <>
       <Stack.Screen options={{ title: existing ? 'Appointment' : 'New appointment' }} />
       <Screen edges={['bottom']} footer={<Button title={existing ? 'Save changes' : 'Save appointment'} onPress={save} loading={saving} />}>
         {profiles.length > 1 ? (
@@ -95,9 +97,34 @@ export default function EditAppointment() {
             </ChipRow>
           </>
         ) : null}
-        <Field label="Visit for" placeholder="e.g. BP check-up" value={title} onChangeText={(t) => { setTitle(t); setError(undefined); }} error={error} />
-        <Field label="Doctor (optional)" placeholder="e.g. Dr. Rao" value={doctor} onChangeText={setDoctor} />
-        <Field label="Place (optional)" placeholder="e.g. Apollo Clinic, Kondapur" value={place} onChangeText={setPlace} />
+        <Field
+          label="Visit for"
+          placeholder="e.g. BP check-up"
+          value={title}
+          onChangeText={(t) => { setTitle(t); setError(undefined); }}
+          error={error}
+          returnKeyType="next"
+          submitBehavior="submit"
+          onSubmitEditing={() => doctorRef.current?.focus()}
+        />
+        <Field
+          ref={doctorRef}
+          label="Doctor (optional)"
+          placeholder="e.g. Dr. Rao"
+          value={doctor}
+          onChangeText={setDoctor}
+          returnKeyType="next"
+          submitBehavior="submit"
+          onSubmitEditing={() => placeRef.current?.focus()}
+        />
+        <Field
+          ref={placeRef}
+          label="Place (optional)"
+          placeholder="e.g. Apollo Clinic, Kondapur"
+          value={place}
+          onChangeText={setPlace}
+          returnKeyType="done"
+        />
         <FieldLabel>When</FieldLabel>
         <View style={{ flexDirection: 'row', gap: space.sm, marginBottom: space.lg, flexWrap: 'wrap' }}>
           <DateButton value={day} onChange={setDay} minimum={existing ? undefined : dateKey(new Date())} />
@@ -127,6 +154,6 @@ export default function EditAppointment() {
           </View>
         ) : null}
       </Screen>
-    </KeyboardAvoidingView>
+    </>
   );
 }
