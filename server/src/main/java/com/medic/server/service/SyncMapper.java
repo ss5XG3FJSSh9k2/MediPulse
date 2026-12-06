@@ -2,6 +2,7 @@ package com.medic.server.service;
 
 import com.medic.server.dto.AppointmentDto;
 import com.medic.server.dto.DoseLogDto;
+import com.medic.server.dto.EmergencyContactDto;
 import com.medic.server.dto.MedicineDto;
 import com.medic.server.dto.ProfileDto;
 import com.medic.server.dto.VitalDto;
@@ -30,6 +31,11 @@ public final class SyncMapper {
             entity.getDoctorPhone(),
             entity.getEmergencyName(),
             entity.getEmergencyPhone(),
+            entity.getEmergencyContacts() == null
+                ? java.util.List.of()
+                : entity.getEmergencyContacts().stream()
+                    .map(c -> new EmergencyContactDto(c.name(), c.phone(), c.relation()))
+                    .toList(),
             entity.getHealthNotes(),
             entity.getCreatedAt(),
             entity.getUpdatedAt(),

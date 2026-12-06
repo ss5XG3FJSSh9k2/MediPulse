@@ -26,7 +26,7 @@ class SyncPayloadValidationTest {
         ProfileDto profile = new ProfileDto(
             profileId, "Mom", "Mother", "#0F766E", LocalDate.of(1965, 4, 12), "O+",
             List.of("Penicillin"), List.of("Asthma"), "Dr. Rao", "9999999999",
-            "Tasneem", "8888888888", "", now, now, null
+            "Tasneem", "8888888888", List.of(), "", now, now, null
         );
         MedicineDto medicine = new MedicineDto(
             medicineId, profileId, "Metformin", "tablet", new BigDecimal("1"), "tablet",
@@ -76,5 +76,25 @@ class SyncPayloadValidationTest {
 
         Set<ConstraintViolation<SyncPayload>> violations = validator.validate(payload);
         assertThat(violations).hasSize(3);
+    }
+
+    @Test
+    void moreThanFiveEmergencyContactsFailsValidation() {
+        Instant now = Instant.now();
+        List<EmergencyContactDto> sixContacts = List.of(
+            new EmergencyContactDto("A", "1", "Sister"),
+            new EmergencyContactDto("B", "2", "Brother"),
+            new EmergencyContactDto("C", "3", "Father"),
+            new EmergencyContactDto("D", "4", "Mother"),
+            new EmergencyContactDto("E", "5", "Friend"),
+            new EmergencyContactDto("F", "6", "Neighbor")
+        );
+        ProfileDto profile = new ProfileDto(
+            UUID.randomUUID().toString(), "Mom", "Mother", "#0F766E", null, "",
+            List.of(), List.of(), "", "", "", "", sixContacts, "", now, now, null
+        );
+
+        Set<ConstraintViolation<ProfileDto>> violations = validator.validate(profile);
+        assertThat(violations).isNotEmpty();
     }
 }

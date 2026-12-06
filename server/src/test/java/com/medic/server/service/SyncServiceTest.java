@@ -9,12 +9,14 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.medic.server.dto.DoseLogDto;
+import com.medic.server.dto.EmergencyContactDto;
 import com.medic.server.dto.MedicineDto;
 import com.medic.server.dto.ProfileDto;
 import com.medic.server.dto.PullResponse;
 import com.medic.server.dto.PushResponse;
 import com.medic.server.dto.SyncPayload;
 import com.medic.server.entity.DoseLogEntity;
+import com.medic.server.entity.EmergencyContact;
 import com.medic.server.entity.MedicineEntity;
 import com.medic.server.entity.ProfileEntity;
 import com.medic.server.repository.AppointmentRepository;
@@ -296,10 +298,76 @@ class SyncServiceTest {
         verify(profileRepository, never()).findByUserIdAndServerUpdatedAtAfter(any(), any());
     }
 
+    @Test
+    void emergencyContactsListRoundTripsAndSetsPrimaryFields() {
+        String id = UUID.randomUUID().toString();
+        Instant now = Instant.parse("2026-12-06T12:00:00Z");
+        List<EmergencyContactDto> contacts = List.of(
+            new EmergencyContactDto("Tasneem", "8888888888", "Daughter"),
+            new EmergencyContactDto("Saheel", "7777777777", "Son")
+        );
+        ProfileDto dto = new ProfileDto(
+            id, "Mom", "Mother", "#0F766E", null, "",
+            List.of(), List.of(), "", "", "", "", contacts, "", now, now, null
+        );
+
+        when(profileRepository.existsByIdAndUserIdNot(id, USER_ID)).thenReturn(false);
+        when(profileRepository.findByIdAndUserId(id, USER_ID)).thenReturn(Optional.empty());
+
+        syncService.push(USER_ID, new SyncPayload(List.of(dto), List.of(), List.of(), null, null));
+
+        ArgumentCaptor<ProfileEntity> captor = ArgumentCaptor.forClass(ProfileEntity.class);
+        verify(profileRepository).save(captor.capture());
+        ProfileEntity saved = captor.getValue();
+        assertThat(saved.getEmergencyName()).isEqualTo("Tasneem");
+        assertThat(saved.getEmergencyPhone()).isEqualTo("8888888888");
+        assertThat(saved.getEmergencyContacts()).containsExactly(
+            new EmergencyContact("Tasneem", "8888888888", "Daughter"),
+            new EmergencyContact("Saheel", "7777777777", "Son")
+        );
+
+        when(profileRepository.findByUserId(USER_ID)).thenReturn(List.of(saved));
+        when(medicineRepository.findByUserId(USER_ID)).thenReturn(List.of());
+        when(doseLogRepository.findByUserId(USER_ID)).thenReturn(List.of());
+        when(vitalRepository.findByUserId(USER_ID)).thenReturn(List.of());
+        when(appointmentRepository.findByUserId(USER_ID)).thenReturn(List.of());
+
+        PullResponse pulled = syncService.pull(USER_ID, null);
+        assertThat(pulled.profiles().get(0).emergencyContacts()).isEqualTo(contacts);
+    }
+
+    @Test
+    void nullEmergencyContactsKeepsStoredList() {
+        String id = UUID.randomUUID().toString();
+        Instant t1 = Instant.parse("2026-12-06T10:00:00Z");
+        Instant t2 = Instant.parse("2026-12-06T12:00:00Z");
+
+        ProfileEntity existing = new ProfileEntity();
+        existing.setId(id);
+        existing.setUserId(USER_ID);
+        existing.setUpdatedAt(t1);
+        existing.setEmergencyContacts(List.of(new EmergencyContact("Tasneem", "8888888888", "Daughter")));
+
+        when(profileRepository.existsByIdAndUserIdNot(id, USER_ID)).thenReturn(false);
+        when(profileRepository.findByIdAndUserId(id, USER_ID)).thenReturn(Optional.of(existing));
+
+        ProfileDto olderAppPayload = new ProfileDto(
+            id, "Mom", "Mother", "#0F766E", null, "",
+            List.of(), List.of(), "", "", "Old Name", "1111111111", null, "", t1, t2, null
+        );
+        syncService.push(USER_ID, new SyncPayload(List.of(olderAppPayload), List.of(), List.of(), null, null));
+
+        assertThat(existing.getEmergencyName()).isEqualTo("Old Name");
+        assertThat(existing.getEmergencyPhone()).isEqualTo("1111111111");
+        assertThat(existing.getEmergencyContacts()).containsExactly(
+            new EmergencyContact("Tasneem", "8888888888", "Daughter")
+        );
+    }
+
     private static ProfileDto sampleProfile(String id, String name, Instant updatedAt, Instant deletedAt) {
         return new ProfileDto(
             id, name, "Mother", "#0F766E", null, null,
-            null, null, null, null, null, null, null,
+            null, null, null, null, null, null, null, null,
             updatedAt, updatedAt, deletedAt
         );
     }

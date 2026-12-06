@@ -107,4 +107,38 @@ class SyncControllerTest {
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.serverTime").value("2026-12-06T12:00:00Z"));
     }
+
+    @Test
+    void pushWithSixEmergencyContactsGives400() throws Exception {
+        String token = jwtService.generateToken("user-1");
+        String body = """
+            {
+              "profiles": [{
+                "id": "p-1",
+                "name": "Mom",
+                "relation": "Mother",
+                "color": "#0F766E",
+                "emergencyContacts": [
+                  {"name":"A","phone":"1","relation":"Sister"},
+                  {"name":"B","phone":"2","relation":"Brother"},
+                  {"name":"C","phone":"3","relation":"Father"},
+                  {"name":"D","phone":"4","relation":"Mother"},
+                  {"name":"E","phone":"5","relation":"Friend"},
+                  {"name":"F","phone":"6","relation":"Neighbor"}
+                ],
+                "createdAt": "2026-12-06T10:00:00Z",
+                "updatedAt": "2026-12-06T10:00:00Z"
+              }],
+              "medicines": [],
+              "doseLogs": []
+            }
+            """;
+
+        mockMvc.perform(post("/api/sync")
+                .header("Authorization", "Bearer " + token)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(body))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.message").value("Please check the fields"));
+    }
 }
