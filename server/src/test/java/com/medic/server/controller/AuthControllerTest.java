@@ -161,4 +161,22 @@ class AuthControllerTest {
             .andExpect(status().isUnauthorized())
             .andExpect(jsonPath("$.message").value("Unauthorized"));
     }
+
+    @Test
+    void registerWithInvalidFieldsGives400WithFields() throws Exception {
+        String invalidBody = objectMapper.writeValueAsString(Map.of(
+            "name", "",
+            "email", "",
+            "password", "123"
+        ));
+
+        mockMvc.perform(post("/api/auth/register")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(invalidBody))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.message").value("Please check the fields"))
+            .andExpect(jsonPath("$.fields.name").isNotEmpty())
+            .andExpect(jsonPath("$.fields.email").isNotEmpty())
+            .andExpect(jsonPath("$.fields.password").isNotEmpty());
+    }
 }
