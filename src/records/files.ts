@@ -35,6 +35,11 @@ async function keep(uri: string, mime: string, name?: string | null): Promise<Pi
   return { id, fileName, mime };
 }
 
+/** Copies a photo (for example from the scan camera) into the records folder. */
+export function keepPhoto(uri: string, mime = 'image/jpeg'): Promise<PickedFile> {
+  return keep(uri, mime, null);
+}
+
 /** Takes a photo with the camera. Returns null if cancelled or not allowed. */
 export async function takePhoto(): Promise<PickedFile | null> {
   const perm = await ImagePicker.requestCameraPermissionsAsync();

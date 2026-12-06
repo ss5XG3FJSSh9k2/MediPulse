@@ -60,6 +60,14 @@
           "cameraPermission": "Medic uses the camera to photograph reports, prescriptions and your BP or sugar machine.",
           "microphonePermission": false
         }
+      ],
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Medic uses the camera to read the numbers on your BP monitor or sugar meter.",
+          "recordAudioAndroid": false,
+          "barcodeScannerEnabled": false
+        }
       ]
     ],
     "experiments": {

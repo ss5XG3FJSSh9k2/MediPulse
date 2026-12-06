@@ -1,9 +1,10 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, KeyboardAvoidingView, Platform, Text, View } from 'react-native';
-import { router, Stack, useLocalSearchParams } from 'expo-router';
+import { router, Stack, useFocusEffect, useLocalSearchParams } from 'expo-router';
 
 import { addRecord, addVital, getSettings, listProfiles } from '@/db/repo';
 import { discardFile, pickPhoto, recordUri, takePhoto, type PickedFile } from '@/records/files';
+import { takePendingScan } from '@/scan/reader';
 import { Image } from 'expo-image';
 import type { Profile } from '@/domain/types';
 import { dateKey, timeOf } from '@/domain/time';
@@ -18,7 +19,7 @@ import {
   type SugarContext,
   type VitalKind,
 } from '@/domain/vitals';
-import { Button, Chip, ChipRow, DateButton, Field, FieldLabel, Pill, Screen, TimeButton } from '@/ui/components';
+import { Button, Chip, ChipRow, DateButton, Field, FieldLabel, Pill, Screen, TimeButton, ToggleRow } from '@/ui/components';
 import { FLAG_COLORS } from '@/ui/labels';
 import { colors, space, type } from '@/ui/theme';
 
@@ -43,6 +44,27 @@ export default function AddVital() {
   const [photo, setPhoto] = useState<PickedFile | null>(null);
   const photoRef = useRef<PickedFile | null>(null);
   const saved = useRef(false);
+  // Set when the numbers came from "Scan the machine": the user must check them.
+  const [scan, setScan] = useState<{ found: boolean; warnings: string[] } | null>(null);
+  const [pulse, setPulse] = useState<number | null>(null);
+  const [savePulse, setSavePulse] = useState(true);
+
+  // Picks up a photo (and maybe numbers) from the scan screen when this form opens or comes back into view.
+  useFocusEffect(
+    useCallback(() => {
+      const p = takePendingScan();
+      if (!p) return;
+      setKind(p.kind);
+      setA(p.prefill.a);
+      setB(p.prefill.b);
+      setPulse(p.prefill.pulse);
+      setSavePulse(p.prefill.pulse !== null);
+      setScan({ found: p.prefill.found, warnings: p.prefill.warnings });
+      if (photoRef.current && photoRef.current.fileName !== p.photo.fileName) void discardFile(photoRef.current.fileName);
+      photoRef.current = p.photo;
+      setPhoto(p.photo);
+    }, []),
+  );
 
   useEffect(() => {
     void Promise.all([getSettings(), listProfiles()]).then(([s, ps]) => {
@@ -92,6 +114,17 @@ export default function AddVital() {
         takenAt: takenAt.toISOString(),
         note,
       });
+      if (kind === 'bp' && pulse !== null && savePulse && !validateVital('pulse', pulse, null)) {
+        await addVital({
+          profileId,
+          kind: 'pulse',
+          value1: pulse,
+          value2: null,
+          context: '',
+          takenAt: takenAt.toISOString(),
+          note,
+        });
+      }
       if (photo) {
         await addRecord({
           id: photo.id,
@@ -138,10 +171,35 @@ export default function AddVital() {
                 setKind(v.kind);
                 setA('');
                 setB('');
+                setPulse(null);
+                setScan(null);
               }}
             />
           ))}
         </ChipRow>
+
+        {kind === 'bp' || kind === 'sugar' ? (
+          <Button
+            title={scan ? 'Scan again' : 'Scan the machine'}
+            icon="scan-outline"
+            kind="secondary"
+            small
+            onPress={() => router.push(`/vitals/scan?kind=${kind}&from=add`)}
+            style={{ marginBottom: space.lg }}
+          />
+        ) : null}
+        {scan ? (
+          <View style={{ backgroundColor: colors.dueSoft, borderRadius: 12, padding: space.md, marginBottom: space.lg }}>
+            <Text style={[type.h3, { color: colors.due }]}>
+              {scan.found ? 'Read from the photo: check every number' : 'Type the numbers from the photo'}
+            </Text>
+            {scan.warnings.map((w) => (
+              <Text key={w} style={[type.small, { marginTop: 4, color: colors.ink }]}>
+                {w}
+              </Text>
+            ))}
+          </View>
+        ) : null}
 
         {kind === 'bp' ? (
           <View style={{ flexDirection: 'row', gap: space.md }}>
@@ -162,6 +220,9 @@ export default function AddVital() {
             autoFocus
           />
         )}
+        {kind === 'bp' && pulse !== null ? (
+          <ToggleRow title={`Also save pulse: ${pulse} bpm`} sub="Read from the same screen" value={savePulse} onChange={setSavePulse} />
+        ) : null}
         {err ? <Text style={[type.small, { color: colors.danger, marginTop: -space.sm, marginBottom: space.md }]}>{err}</Text> : null}
         {flag ? (
           <View style={{ marginTop: -space.sm, marginBottom: space.lg }}>

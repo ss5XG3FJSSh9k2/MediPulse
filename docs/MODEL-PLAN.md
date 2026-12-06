@@ -36,7 +36,7 @@ photo ──► 1. find the display ──► 2. find each digit (box + class 0�
 - Keep the typed numbers from the form as the **ground truth for the whole reading**. This is how you check the end-to-end result.
 
 ### 3. Training (a few days, Google Colab free GPU or Kaggle)
-- Notebook `ml/train_sevenseg.ipynb` (built; open it in Colab with a T4 GPU and Run all):
+- Notebook `ml/train_sevenseg.ipynb` (built; open it in Colab with a T4 GPU and Run all; click Allow on the Drive pop-up in the first minute, and it saves runs and the model to Drive › Medic as it goes):
   - starts from COCO-pretrained YOLOv8n;
   - trains on synthetic data plus any public datasets you turn on, and tests on your own photos;
   - no left-right flips (a mirrored 2 looks like a 5);
@@ -88,7 +88,8 @@ your free API key and maps their class names to ours (`0`–`9`, `display`); any
 | Post-processing check on true synthetic boxes | `ml/check_post.py` | 6,000/6,000 (100%) |
 | Training notebook | `ml/train_sevenseg.ipynb` (made by `ml/make_notebook.py`) | done; dry run passes, full training not run yet |
 | Your own photos | Google Form, `DATA-COLLECTION.md` | to collect |
-| Scan screen in the app | `expo-camera` plus the TFLite model | after the model passes the target |
+| Scan screen in the app | `src/app/vitals/scan.tsx`, `src/scan/reader.ts` | camera, frame guide and confirm step built; reads automatically once a detector is plugged in with `setDetector()` |
+| Model in the app | `react-native-fast-tflite` (development build) or a small Kotlin module | after the model passes the target on real photos |
 
 ## Risks and how they are handled
 

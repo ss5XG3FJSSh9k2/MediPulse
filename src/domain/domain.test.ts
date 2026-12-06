@@ -306,3 +306,17 @@ test('seven-segment: glucometer, low confidence and nothing found', async () => 
   // Diastolic above systolic is impossible: no BP.
   assert.equal(readDisplay([d('8', 0, 0, 50), d('0', 30, 0, 50), d('1', 0, 100, 50), d('2', 30, 100, 50), d('0', 60, 100, 50)], 'bp').kind, 'none');
 });
+
+test('seven-segment: scan result to form values', async () => {
+  const { scanPrefill } = await import('./sevenseg');
+  const bp = scanPrefill({ kind: 'bp', sys: 128, dia: 84, pulse: 76, conf: 0.9, warnings: [] }, 'bp');
+  assert.deepEqual([bp.found, bp.a, bp.b, bp.pulse], [true, '128', '84', 76]);
+  const sugar = scanPrefill({ kind: 'sugar', value: 112, conf: 0.5, warnings: ['Check'] }, 'sugar');
+  assert.deepEqual([sugar.found, sugar.a, sugar.b, sugar.warnings.length], [true, '112', '', 1]);
+  // A sugar meter scanned on the BP form is not used.
+  const wrong = scanPrefill({ kind: 'sugar', value: 112, conf: 0.9, warnings: [] }, 'bp');
+  assert.equal(wrong.found, false);
+  assert.equal(wrong.a, '');
+  const none = scanPrefill({ kind: 'none', warnings: ['No numbers found.'] }, 'sugar');
+  assert.deepEqual([none.found, none.warnings], [false, ['No numbers found.']]);
+});

@@ -22,7 +22,7 @@ The app side is finished (`src/sync/api.ts`, `src/sync/sync.ts`, the "Account an
 | API docs | springdoc-openapi (Swagger UI at `/swagger-ui.html`) |
 | Tests | JUnit 5 + Spring Boot Test + Testcontainers MySQL (or H2 in MySQL mode) |
 
-Put it in a separate repo, for example `medic-server`, on your own GitHub. It's your project.
+Put it in the **`server/`** folder of the MediPulse repo and commit it from your own GitHub account, so the commits are yours. Step-by-step prompts for Antigravity are in **`docs/BACKEND-PROMPTS.md`**.
 
 ## Tables (MySQL)
 

@@ -44,7 +44,7 @@ Docs: https://docs.expo.dev/eas/index.md
 
 Medicine reminder app. Read `README.md` first ("How it works").
 
-- Owner: Saheel (app). Backend: Amtul Tasneem builds the Spring Boot + MySQL server from `docs/BACKEND-SPEC.md` in her own repo. Don't build the backend here.
+- Owners: Saheel (app) and Amtul Tasneem (backend). Tasneem builds the Spring Boot + MySQL server in `server/` from `docs/BACKEND-SPEC.md`, following `docs/BACKEND-PROMPTS.md`. When working on the app, don't change `server/`; when working on the server, don't change the app.
 - Pure logic lives in `src/domain/` and must stay free of React Native imports. Add a test in `src/domain/domain.test.ts` for any change there.
 - All database access goes through `src/db/repo.ts`. Every write calls `emitDataChanged()`, and the root layout rebuilds the reminders after it. Never schedule notifications by hand anywhere else.
 - Keep the API in `src/sync/api.ts` identical to `docs/openapi.yaml`. Change both together.

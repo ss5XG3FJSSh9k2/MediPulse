@@ -20,7 +20,9 @@ md("""
 This notebook trains a small model that finds **seven-segment digits** on BP monitors and sugar meters, checks how
 well it reads full readings, and exports **`sevenseg_int8.tflite`** for the Medic app (offline, on the phone).
 
-**How to use:** Runtime → Change runtime type → **T4 GPU**, then Runtime → **Run all**. It takes about 1–2 hours.
+**How to use:** Runtime → Change runtime type → **T4 GPU**, then Runtime → **Run all**. Stay for the first minute: a Google
+pop-up asks to connect your Drive. Click **Allow**. After that it runs by itself (about 1–2 hours) and saves everything to
+**Drive › Medic** as it goes, so nothing is lost if Colab disconnects.
 Sections 3 and 4 are optional: skip them until you have the data.
 
 | Section | What it does |
@@ -39,14 +41,19 @@ Classes: `0`–`9` are digits, `10` is `display` (the LCD area).
 md("## 1. Setup")
 code("""
 !pip -q install ultralytics roboflow opencv-python-headless
-!git clone -q https://github.com/ss5XG3FJSSh9k2/Medic.git || (cd Medic && git pull -q)
+!git clone -q https://github.com/ss5XG3FJSSh9k2/MediPulse.git Medic || (cd Medic && git pull -q)
 import sys, os, json, csv, random, shutil
 from pathlib import Path
 sys.path.insert(0, 'Medic/ml')
 from sevenseg_post import read_display, yolo_to_dets
 NAMES = [str(i) for i in range(10)] + ['display']
 WORK = Path('/content/work'); WORK.mkdir(exist_ok=True)
-print('ok')
+# Connect Drive now, while you are watching (it needs one Allow click). Training results are saved straight into
+# Drive › Medic, so a disconnect or timeout never loses the model.
+from google.colab import drive
+drive.mount('/content/drive')
+DRIVE = Path('/content/drive/MyDrive/Medic'); (DRIVE / 'models').mkdir(parents=True, exist_ok=True)
+print('ok, saving to', DRIVE)
 """)
 
 md("""
@@ -159,9 +166,7 @@ code("""
 USE_REAL = False
 REAL = None
 if USE_REAL:
-    from google.colab import drive
-    drive.mount('/content/drive')
-    REAL = Path('/content/drive/MyDrive/Medic/real')
+    REAL = DRIVE / 'real'
     print(len(list((REAL / 'images').glob('*'))), 'photos')
 """)
 
@@ -175,9 +180,9 @@ model = YOLO('yolov8n.pt')
 results = model.train(
     data=str(WORK / 'data.yaml'), imgsz=640, epochs=80, patience=20, batch=32,
     fliplr=0.0, flipud=0.0, degrees=8, perspective=0.0005, hsv_v=0.5, mosaic=1.0,
-    project=str(WORK / 'runs'), name='sevenseg', exist_ok=True,
+    project=str(DRIVE / 'runs'), name='sevenseg', exist_ok=True, save_period=10,
 )
-best = WORK / 'runs' / 'sevenseg' / 'weights' / 'best.pt'
+best = DRIVE / 'runs' / 'sevenseg' / 'weights' / 'best.pt'
 print(best)
 """)
 
@@ -229,9 +234,7 @@ code("""
 path = model.export(format='tflite', int8=True, imgsz=640, data=str(WORK / 'data.yaml'))
 print(path)
 try:
-    from google.colab import drive
-    drive.mount('/content/drive')
-    out = Path('/content/drive/MyDrive/Medic/models'); out.mkdir(parents=True, exist_ok=True)
+    out = DRIVE / 'models'
     tfl = next(Path(path).parent.rglob('*int8*.tflite')) if Path(path).is_dir() else Path(path)
     shutil.copy(tfl, out / 'sevenseg_int8.tflite')
     shutil.copy(best, out / 'sevenseg_best.pt')

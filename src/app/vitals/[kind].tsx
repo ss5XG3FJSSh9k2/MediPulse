@@ -125,6 +125,15 @@ export default function VitalHistory() {
         </>
       )}
       <Button title="Log a reading" icon="add" onPress={() => router.push(`/vitals/add?kind=${kind}`)} style={{ marginTop: space.lg }} />
+      {kind === 'bp' || kind === 'sugar' ? (
+        <Button
+          title="Scan the machine"
+          icon="scan-outline"
+          kind="secondary"
+          onPress={() => router.push(`/vitals/scan?kind=${kind}`)}
+          style={{ marginTop: space.sm }}
+        />
+      ) : null}
     </Screen>
   );
 }

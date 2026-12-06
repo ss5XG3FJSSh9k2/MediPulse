@@ -65,7 +65,7 @@ src/
     health/[id].tsx    health card editor
     emergency/[id].tsx emergency card, call buttons, lock-screen pin
     sync.tsx           account and sync
-    vitals/            log a reading, history and chart per measure
+    vitals/            log a reading, history and chart per measure, scan the machine (camera)
     appointment/, appointments.tsx   doctor visits
     backup.tsx         backup to a file, restore
     records/           photo / PDF records: list, add, view
@@ -84,6 +84,7 @@ src/
     sevenseg.ts        reads BP / sugar numbers from detected digit boxes (for Scan the machine)
   db/                  SQLite (expo-sqlite): schema, migrations, all reads/writes
   notify/reminders.ts  schedules notifications from the plan, handles Taken/Snooze/Skip
+  scan/reader.ts       scan the machine: photo -> digit model (when added) -> form values
   report/report.ts     HTML -> PDF report (expo-print) and sharing
   sync/                client for the Medic server
   ui/                  theme and shared components

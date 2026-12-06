@@ -164,3 +164,27 @@ export function readDisplay(dets: Detection[], device: DeviceKind): ScanResult {
   if (device === 'sugar') return readSugar(nums) ?? { kind: 'none', warnings: ['Could not find the sugar value. Please type it.'] };
   return readBp(nums) ?? readSugar(nums) ?? { kind: 'none', warnings: ['Could not read this screen. Please type the numbers.'] };
 }
+
+/** What the Log a reading form gets from a scan: text for its fields, plus what to warn about. */
+export interface ScanPrefill {
+  found: boolean;
+  a: string; // systolic, or the sugar value
+  b: string; // diastolic ('' for sugar)
+  pulse: number | null;
+  warnings: string[];
+}
+
+/** Turns a scan into form values. The user always checks and saves them; nothing is saved from here. */
+export function scanPrefill(result: ScanResult, wanted: 'bp' | 'sugar'): ScanPrefill {
+  if (result.kind === 'bp' && wanted === 'bp') {
+    return { found: true, a: String(result.sys), b: String(result.dia), pulse: result.pulse, warnings: result.warnings };
+  }
+  if (result.kind === 'sugar' && wanted === 'sugar') {
+    return { found: true, a: String(result.value), b: '', pulse: null, warnings: result.warnings };
+  }
+  const warnings =
+    result.kind === 'none'
+      ? result.warnings
+      : [`This looks like a ${result.kind === 'bp' ? 'BP monitor' : 'sugar meter'}. Please type the numbers.`];
+  return { found: false, a: '', b: '', pulse: null, warnings };
+}
