@@ -1,5 +1,6 @@
 package com.medic.server.dto;
 
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
@@ -21,6 +22,7 @@ public record ProfileDto(
     @Size(max = 20) String doctorPhone,
     @Size(max = 80) String emergencyName,
     @Size(max = 20) String emergencyPhone,
+    @Size(max = 5) List<@NotNull @Valid EmergencyContactDto> emergencyContacts,
     @Size(max = 1000) String healthNotes,
     @NotNull Instant createdAt,
     @NotNull Instant updatedAt,

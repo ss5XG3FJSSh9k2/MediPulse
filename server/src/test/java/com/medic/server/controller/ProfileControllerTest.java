@@ -48,7 +48,7 @@ class ProfileControllerTest {
         Instant now = Instant.parse("2026-12-06T10:00:00Z");
         when(profileService.listProfiles("user-1")).thenReturn(List.of(
             new ProfileDto("p-1", "Mom", "Mother", "#0F766E", null, "", List.of(), List.of(),
-                "", "", "", "", "", now, now, null)
+                "", "", "", "", List.of(), "", now, now, null)
         ));
 
         mockMvc.perform(get("/api/profiles")

@@ -10,6 +10,7 @@ import com.medic.server.dto.SyncPayload;
 import com.medic.server.dto.VitalDto;
 import com.medic.server.entity.AppointmentEntity;
 import com.medic.server.entity.DoseLogEntity;
+import com.medic.server.entity.EmergencyContact;
 import com.medic.server.entity.MedicineEntity;
 import com.medic.server.entity.ProfileEntity;
 import com.medic.server.entity.VitalEntity;
@@ -152,8 +153,25 @@ public class SyncService {
         entity.setConditions(nonNullList(dto.conditions()));
         entity.setDoctorName(orEmpty(dto.doctorName()));
         entity.setDoctorPhone(orEmpty(dto.doctorPhone()));
-        entity.setEmergencyName(orEmpty(dto.emergencyName()));
-        entity.setEmergencyPhone(orEmpty(dto.emergencyPhone()));
+        if (dto.emergencyContacts() != null) {
+            List<EmergencyContact> contacts = dto.emergencyContacts().stream()
+                .map(c -> new EmergencyContact(c.name(), c.phone(), orEmpty(c.relation())))
+                .toList();
+            entity.setEmergencyContacts(contacts);
+            if (!contacts.isEmpty()) {
+                entity.setEmergencyName(contacts.get(0).name());
+                entity.setEmergencyPhone(contacts.get(0).phone());
+            } else {
+                entity.setEmergencyName(orEmpty(dto.emergencyName()));
+                entity.setEmergencyPhone(orEmpty(dto.emergencyPhone()));
+            }
+        } else {
+            if (entity.getEmergencyContacts() == null) {
+                entity.setEmergencyContacts(List.of());
+            }
+            entity.setEmergencyName(orEmpty(dto.emergencyName()));
+            entity.setEmergencyPhone(orEmpty(dto.emergencyPhone()));
+        }
         entity.setHealthNotes(orEmpty(dto.healthNotes()));
         entity.setCreatedAt(dto.createdAt());
         entity.setUpdatedAt(dto.updatedAt());

@@ -56,6 +56,10 @@ public class ProfileEntity {
     @Column(name = "emergency_phone", nullable = false, length = 20)
     private String emergencyPhone = "";
 
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "emergency_contacts", nullable = false, columnDefinition = "JSON")
+    private List<EmergencyContact> emergencyContacts = List.of();
+
     @Column(name = "health_notes", nullable = false, columnDefinition = "TEXT")
     private String healthNotes = "";
 
@@ -176,6 +180,14 @@ public class ProfileEntity {
 
     public void setEmergencyPhone(String emergencyPhone) {
         this.emergencyPhone = emergencyPhone;
+    }
+
+    public List<EmergencyContact> getEmergencyContacts() {
+        return emergencyContacts;
+    }
+
+    public void setEmergencyContacts(List<EmergencyContact> emergencyContacts) {
+        this.emergencyContacts = emergencyContacts;
     }
 
     public String getHealthNotes() {
