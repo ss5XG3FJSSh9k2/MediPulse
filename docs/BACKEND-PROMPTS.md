@@ -9,7 +9,7 @@ explain.
 1. Accept Saheel's collaborator invite to `ss5XG3FJSSh9k2/MediPulse` (email or GitHub notifications).
 2. In **GitHub Desktop, signed in as you** (File → Options → Accounts), clone MediPulse. In File → Options → Git, check
    that your own name and email are set. That is what puts your name on the commits.
-3. Install: **Java 21** (Temurin), **MySQL 8** (or Docker Desktop to run MySQL in a container), and Postman (optional).
+3. Install: **Java 21 or newer** (this laptop has Java 26, which works with Spring Boot 4), **MySQL 8.4** (or Docker Desktop to run MySQL in a container), and Postman (optional).
 4. Open the MediPulse folder in Antigravity.
 
 ## How to use each step
@@ -29,10 +29,13 @@ and don't commit (you do that).
 ## Step 1: Project skeleton and health check
 
 ```
-Create a Spring Boot 3 project in the server/ folder of this repo (do not touch anything outside server/).
-- Java 21, Maven with the Maven wrapper (mvnw, mvnw.cmd), groupId com.medic, artifactId server, package com.medic.server.
-- Dependencies: Spring Web, Spring Data JPA, Validation, Spring Security, MySQL driver, Flyway (flyway-core and
-  flyway-mysql), springdoc-openapi-starter-webmvc-ui, Lombok is NOT allowed (write plain Java).
+Create a Spring Boot 4.1 project (latest stable 4.1.x) in the server/ folder of this repo (do not touch anything outside
+server/). The laptop has JDK 26, which Spring Boot 4 supports; set java.version to 21 in the pom.
+- Maven with the Maven wrapper (mvnw, mvnw.cmd), groupId com.medic, artifactId server, package com.medic.server.
+- Dependencies (use the Spring Boot 4 starters): spring-boot-starter-webmvc, spring-boot-starter-data-jpa,
+  spring-boot-starter-validation, spring-boot-starter-security, spring-boot-starter-flyway plus flyway-mysql,
+  mysql-connector-j, and the springdoc-openapi version made for Spring Boot 4. Lombok is NOT allowed (plain Java).
+  Check each artifact name against the Spring Boot 4.1 docs before adding it.
 - src/main/resources/application.yml reads everything from environment variables with safe local defaults:
   DB_URL (default jdbc:mysql://localhost:3306/medic?createDatabaseIfNotExist=true), DB_USER (default root),
   DB_PASSWORD (no default), JWT_SECRET (no default), PORT (default 8080). spring.jpa.hibernate.ddl-auto=validate.

@@ -14,9 +14,9 @@ The app side is finished (`src/sync/api.ts`, `src/sync/sync.ts`, the "Account an
 
 | Part | Choice |
 |---|---|
-| Language | Java 21 |
-| Framework | Spring Boot 3.x: Web, Data JPA, Validation, Security |
-| Database | MySQL 8 |
+| Language | Java 21 or newer (Java 26 works) |
+| Framework | Spring Boot 4.1: Web MVC, Data JPA, Validation, Security |
+| Database | MySQL 8.4 (LTS) |
 | Auth | JWT (`io.jsonwebtoken:jjwt`), passwords hashed with BCrypt |
 | Migrations | Flyway (`src/main/resources/db/migration/V1__init.sql`) |
 | API docs | springdoc-openapi (Swagger UI at `/swagger-ui.html`) |
