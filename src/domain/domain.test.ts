@@ -320,3 +320,51 @@ test('seven-segment: scan result to form values', async () => {
   const none = scanPrefill({ kind: 'none', warnings: ['No numbers found.'] }, 'sugar');
   assert.deepEqual([none.found, none.warnings], [false, ['No numbers found.']]);
 });
+
+test('person names, phones, birth dates, medicine names and list soft checks', async () => {
+  const { validatePersonName, validatePhone, validateBirthDate, validateMedicine, softCheckList } = await import('./validate');
+  const { toggleListItem, hasListItem } = await import('./health');
+
+  // Person names
+  assert.equal(validatePersonName(''), undefined);
+  assert.ok(validatePersonName('', { required: true }));
+  assert.equal(validatePersonName('Dr. Rao'), undefined);
+  assert.equal(validatePersonName('राम शर्मा'), undefined);
+  assert.equal(validatePersonName('సహీల్'), undefined);
+  assert.ok(validatePersonName('Nnn8'));
+  assert.ok(validatePersonName('A'));
+
+  // Phones
+  assert.equal(validatePhone(''), undefined);
+  assert.equal(validatePhone('98765 43210'), undefined);
+  assert.equal(validatePhone('+91 9876543210'), undefined);
+  assert.equal(validatePhone('040-23456789'), undefined);
+  assert.equal(validatePhone('+1 (415) 555-2671'), undefined);
+  assert.ok(validatePhone('3151010'));
+  assert.ok(validatePhone('1234567890'));
+
+  // Birth date
+  const now = new Date(2026, 11, 6);
+  assert.equal(validateBirthDate(null, now), undefined);
+  assert.equal(validateBirthDate('1990-01-01', now), undefined);
+  assert.ok(validateBirthDate('2027-01-01', now));
+  assert.ok(validateBirthDate('1900-01-01', now));
+
+  // Medicine name
+  assert.equal(validateMedicine({ ...med(), name: 'Dolo 650' }).name, undefined);
+  assert.equal(validateMedicine({ ...med(), name: 'B12' }).name, undefined);
+  assert.ok(validateMedicine({ ...med(), name: '123' }).name);
+  assert.ok(validateMedicine({ ...med(), name: 'A' }).name);
+
+  // Soft check list
+  assert.equal(softCheckList('Penicillin, peanuts'), undefined);
+  assert.equal(softCheckList('पेनिसिलिन'), undefined);
+  assert.equal(softCheckList('Penicillin, Vbmn'), "Check: 'Vbmn' doesn't look like a word.");
+  assert.ok(softCheckList('aa'));
+  assert.ok(softCheckList('aaa'));
+
+  // Toggle list item
+  assert.equal(toggleListItem('', 'Penicillin'), 'Penicillin');
+  assert.equal(toggleListItem('penicillin, Dust', 'Penicillin'), 'Dust');
+  assert.equal(hasListItem('penicillin, Dust', 'Penicillin'), true);
+});

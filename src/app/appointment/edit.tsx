@@ -6,6 +6,7 @@ import { deleteAppointment, getAppointment, getProfile, getSettings, listProfile
 import type { Appointment } from '@/domain/appointments';
 import type { Profile } from '@/domain/types';
 import { addDays, dateKey, parseSlot } from '@/domain/time';
+import { validatePersonName } from '@/domain/validate';
 import { Button, Chip, ChipRow, DateButton, Field, FieldLabel, type InputRef, Screen, TimeButton } from '@/ui/components';
 import { space, type } from '@/ui/theme';
 
@@ -50,11 +51,16 @@ export default function EditAppointment() {
     })();
   }, [id]);
 
+  const doctorError = validatePersonName(doctor);
+  const titleError = title.trim().length > 0 && title.trim().length < 2 ? 'What is the visit for?' : undefined;
+  const hasErrors = Boolean(doctorError || title.trim().length < 2);
+
   const save = async () => {
-    if (!title.trim()) {
+    if (title.trim().length < 2) {
       setError('What is the visit for?');
       return;
     }
+    if (doctorError) return;
     const at = `${day}T${time}`;
     if (!existing && parseSlot(at) < new Date()) {
       Alert.alert('Check the date', 'This time has already passed.');
@@ -86,7 +92,7 @@ export default function EditAppointment() {
   return (
     <>
       <Stack.Screen options={{ title: existing ? 'Appointment' : 'New appointment' }} />
-      <Screen edges={['bottom']} footer={<Button title={existing ? 'Save changes' : 'Save appointment'} onPress={save} loading={saving} />}>
+      <Screen edges={['bottom']} footer={<Button title={existing ? 'Save changes' : 'Save appointment'} onPress={save} loading={saving} disabled={hasErrors} />}>
         {profiles.length > 1 ? (
           <>
             <FieldLabel>For</FieldLabel>
@@ -102,7 +108,7 @@ export default function EditAppointment() {
           placeholder="e.g. BP check-up"
           value={title}
           onChangeText={(t) => { setTitle(t); setError(undefined); }}
-          error={error}
+          error={error ?? titleError}
           returnKeyType="next"
           submitBehavior="submit"
           onSubmitEditing={() => doctorRef.current?.focus()}
@@ -113,6 +119,7 @@ export default function EditAppointment() {
           placeholder="e.g. Dr. Rao"
           value={doctor}
           onChangeText={setDoctor}
+          error={doctorError}
           returnKeyType="next"
           submitBehavior="submit"
           onSubmitEditing={() => placeRef.current?.focus()}

@@ -4,6 +4,7 @@ import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 
 import { createProfile, listProfiles, updateSettings } from '@/db/repo';
+import { validatePersonName } from '@/domain/validate';
 import { requestExactAlarms, requestPermission, rebuildReminders } from '@/notify/reminders';
 import { Button, Field, Screen } from '@/ui/components';
 import { colors, space, type } from '@/ui/theme';
@@ -14,9 +15,12 @@ export default function Welcome() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | undefined>();
 
+  const nameError = validatePersonName(name, { required: true });
+
   const saveName = async () => {
-    if (!name.trim()) {
-      setError('Enter your name.');
+    const err = validatePersonName(name, { required: true });
+    if (err) {
+      setError(err);
       return;
     }
     setBusy(true);
@@ -77,12 +81,12 @@ export default function Welcome() {
               setName(t);
               setError(undefined);
             }}
-            error={error}
+            error={error ?? (name.trim() ? nameError : undefined)}
             autoFocus
             returnKeyType="next"
             onSubmitEditing={saveName}
           />
-          <Button title="Continue" onPress={saveName} loading={busy} />
+          <Button title="Continue" onPress={saveName} loading={busy} disabled={Boolean(nameError)} />
         </View>
       ) : (
         <View>

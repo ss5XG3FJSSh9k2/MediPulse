@@ -5,6 +5,7 @@ import { Ionicons } from '@expo/vector-icons';
 
 import { createProfile, deleteProfile, updateProfile, updateSettings } from '@/db/repo';
 import type { Profile } from '@/domain/types';
+import { validatePersonName } from '@/domain/validate';
 import { unpinEmergencyCard } from '@/notify/reminders';
 import { useAppData } from '@/state/useData';
 import { Avatar, Button, Card, Chip, ChipRow, Field, FieldLabel, Screen } from '@/ui/components';
@@ -38,9 +39,12 @@ export default function Profiles() {
     setError(undefined);
   };
 
+  const nameError = editing ? validatePersonName(name, { required: true }) : undefined;
+
   const save = async () => {
-    if (!name.trim()) {
-      setError('Enter a name.');
+    const err = validatePersonName(name, { required: true });
+    if (err) {
+      setError(err);
       return;
     }
     if (editing === 'new') {
@@ -81,7 +85,7 @@ export default function Profiles() {
   if (editing) {
     return (
       <Screen edges={['bottom']}>
-        <Field label="Name" value={name} onChangeText={(t) => { setName(t); setError(undefined); }} error={error} autoFocus />
+        <Field label="Name" value={name} onChangeText={(t) => { setName(t); setError(undefined); }} error={error ?? (name.trim() ? nameError : undefined)} autoFocus />
         <FieldLabel>Relation</FieldLabel>
         <ChipRow>
           {RELATIONS.map((r) => (
@@ -106,7 +110,7 @@ export default function Profiles() {
             <Button title="Emergency card" icon="medical-outline" kind="secondary" small onPress={() => router.push(`/emergency/${editing.id}`)} style={{ flex: 1 }} />
           </View>
         ) : null}
-        <Button title="Save" onPress={save} />
+        <Button title="Save" onPress={save} disabled={Boolean(nameError)} />
         <Button title="Cancel" kind="ghost" onPress={() => setEditing(null)} style={{ marginTop: space.sm }} />
         {editing !== 'new' ? (
           <Button title="Remove this person" kind="danger" onPress={() => remove(editing)} style={{ marginTop: space.xl }} />

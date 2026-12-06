@@ -68,6 +68,12 @@
           "recordAudioAndroid": false,
           "barcodeScannerEnabled": false
         }
+      ],
+      [
+        "expo-contacts",
+        {
+          "contactsPermission": "Medic opens your contacts only when you pick an emergency contact or a doctor."
+        }
       ]
     ],
     "experiments": {

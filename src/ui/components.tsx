@@ -181,6 +181,7 @@ export function ChipRow({ children }: { children: React.ReactNode }) {
 export function Field({
   label,
   error,
+  warning,
   hint,
   secureToggle,
   secureTextEntry,
@@ -189,6 +190,7 @@ export function Field({
 }: TextInputProps & {
   label: string;
   error?: string;
+  warning?: string;
   hint?: string;
   secureToggle?: boolean;
   ref?: React.Ref<InputRef>;
@@ -223,7 +225,13 @@ export function Field({
           </Pressable>
         ) : null}
       </View>
-      {error ? <Text style={styles.error}>{error}</Text> : hint ? <Text style={styles.hint}>{hint}</Text> : null}
+      {error ? (
+        <Text style={styles.error}>{error}</Text>
+      ) : warning ? (
+        <Text style={[styles.hint, { color: colors.due, fontWeight: '600' }]}>{warning}</Text>
+      ) : hint ? (
+        <Text style={styles.hint}>{hint}</Text>
+      ) : null}
     </View>
   );
 }

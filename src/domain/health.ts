@@ -5,6 +5,31 @@ import { daysBetween, isValidDateKey, parseDateKey } from './time';
 
 export const BLOOD_GROUPS = ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'];
 
+export const COMMON_ALLERGIES = [
+  'Penicillin',
+  'Sulfa drugs',
+  'Aspirin',
+  'Ibuprofen',
+  'Peanuts',
+  'Shellfish',
+  'Eggs',
+  'Milk',
+  'Dust',
+  'Pollen',
+  'Latex',
+];
+
+export const COMMON_CONDITIONS = [
+  'Diabetes',
+  'High blood pressure',
+  'Asthma',
+  'Thyroid',
+  'Heart disease',
+  'Kidney disease',
+  'Epilepsy',
+  'Pregnancy',
+];
+
 export function ageFrom(birthDate: string | null, now: Date): number | null {
   if (!birthDate || !isValidDateKey(birthDate)) return null;
   const b = parseDateKey(birthDate);
@@ -32,6 +57,19 @@ export function parseList(text: string): string[] {
 
 export function joinList(list: string[]): string {
   return list.join(', ');
+}
+
+export function hasListItem(text: string, item: string): boolean {
+  const target = item.trim().toLowerCase();
+  return parseList(text).some((x) => x.toLowerCase() === target);
+}
+
+export function toggleListItem(text: string, item: string): string {
+  const list = parseList(text);
+  const target = item.trim().toLowerCase();
+  const exists = list.some((x) => x.toLowerCase() === target);
+  const next = exists ? list.filter((x) => x.toLowerCase() !== target) : [...list, item];
+  return joinList(next);
 }
 
 /**

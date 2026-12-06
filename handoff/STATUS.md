@@ -15,7 +15,6 @@ Antigravity reads this first and works through the queue in order. Claude writes
 ## Queue
 
 0. Done: Saheel committed the `specs/` folder and this file himself (`Plan: app specs for rounds 1 to 3`). Start with 1.
-1. `specs/R1-1-forms-and-input.md`: keyboard, password eye, typeable numbers
 2. `specs/R1-2-checks-and-contacts.md`: field checks, contact picker, allergy and condition suggestions
 3. `specs/R1-3-today-screen.md`: taken doses fold away, undo bar, first-day doses, "less than a day"
 4. `specs/R1-4-emergency-access.md`: emergency button everywhere, clearer call buttons, call action on the lock screen
@@ -30,7 +29,16 @@ Antigravity reads this first and works through the queue in order. Claude writes
 
 ## Done
 
-(none yet)
+- **R1-1** (`8607308`, 2026-12-06): `specs/R1-1-forms-and-input.md`
+  - `npx tsc --noEmit`: pass
+  - `npm test`: pass (23/23)
+  - `npx expo lint`: pass
+  - `npx expo export --platform android`: pass
+  - Phone tests for Saheel (needs `npx expo run:android` because `react-native-keyboard-controller` / `react-native-reanimated` add native code):
+    - Medicine edit: tap Notes at the bottom; it and Save medicine stay above the keyboard.
+    - Health card: the doctor and emergency fields are reachable while typing.
+    - Account and sync: eye button shows and hides the password.
+    - Dose amount: tap the number, type 7, press Done; it shows 7.
 
 ## For Saheel after the queue
 
