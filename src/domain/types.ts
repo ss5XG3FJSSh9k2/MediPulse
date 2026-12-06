@@ -99,6 +99,8 @@ export interface DoseLog {
   deletedAt: string | null;
 }
 
+export type MedicineSort = 'name' | 'time' | 'low_stock';
+
 export interface Settings {
   activeProfileId: string | null;
   snoozeMinutes: number;
@@ -111,6 +113,9 @@ export interface Settings {
   onboarded: boolean;
   pinnedEmergencyProfileId: string | null;
   emergencyPromptDismissals: number;
+  medicineSort: MedicineSort;
+  lastMedicineForm: MedicineForm;
+  lastMedicineFood: FoodInstruction;
   routine: Routine;
 }
 
@@ -126,6 +131,9 @@ export const DEFAULT_SETTINGS: Settings = {
   onboarded: false,
   pinnedEmergencyProfileId: null,
   emergencyPromptDismissals: 0,
+  medicineSort: 'name',
+  lastMedicineForm: 'tablet',
+  lastMedicineFood: 'any',
   routine: DEFAULT_ROUTINE,
 };
 

@@ -2,11 +2,12 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Pressable, Text, View } from 'react-native';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 
-import { createMedicine, getMedicine, getSettings, listProfiles, updateMedicine } from '@/db/repo';
+import { createMedicine, getMedicine, getSettings, listAllMedicineNames, listProfiles, updateMedicine, updateSettings } from '@/db/repo';
 import type { FoodInstruction, Frequency, MedicineForm, Profile } from '@/domain/types';
 import { addDays, dateKey, daysBetween, formatDay, formatTime12, parseDateKey, sortTimes, weekdayShort } from '@/domain/time';
 import { validateMedicine, type MedicineDraft } from '@/domain/validate';
 import { allergyMatches } from '@/domain/health';
+import { suggestMedicineNames } from '@/domain/medicineNames';
 import { COMMON_SHORTHANDS, DEFAULT_ROUTINE, parseShorthand, toShorthand, type Routine } from '@/domain/routine';
 import { requestPermission, getPermission } from '@/notify/reminders';
 import {
@@ -64,11 +65,12 @@ function numOrNull(s: string): number | null {
 }
 
 export default function EditMedicine() {
-  const { id } = useLocalSearchParams<{ id?: string }>();
+  const { id, copyFrom } = useLocalSearchParams<{ id?: string; copyFrom?: string }>();
   const strengthRef = useRef<InputRef>(null);
   const refillRef = useRef<InputRef>(null);
   const [draft, setDraft] = useState<MedicineDraft | null>(null);
   const [profiles, setProfiles] = useState<Profile[]>([]);
+  const [pastNames, setPastNames] = useState<string[]>([]);
   const [stockText, setStockText] = useState('');
   const [refillText, setRefillText] = useState('');
   const [durationDays, setDurationDays] = useState(7);
@@ -80,8 +82,9 @@ export default function EditMedicine() {
 
   useEffect(() => {
     (async () => {
-      const [s, ps] = await Promise.all([getSettings(), listProfiles()]);
+      const [s, ps, names] = await Promise.all([getSettings(), listProfiles(), listAllMedicineNames()]);
       setProfiles(ps);
+      setPastNames(names);
       setRoutine(s.routine);
       if (id) {
         const m = await getMedicine(id);
@@ -94,9 +97,29 @@ export default function EditMedicine() {
           return;
         }
       }
-      setDraft(emptyDraft(s.activeProfileId ?? ps[0]?.id ?? ''));
+      if (copyFrom) {
+        const m = await getMedicine(copyFrom);
+        if (m) {
+          const { id: _i, createdAt: _c, updatedAt: _u, deletedAt: _d, ...rest } = m;
+          setDraft({
+            ...rest,
+            name: '',
+            strength: '',
+            stock: null,
+            refillAt: null,
+            notes: '',
+            paused: false,
+          });
+          if (m.endDate) setDurationDays(Math.max(1, daysBetween(parseDateKey(m.startDate), parseDateKey(m.endDate)) + 1));
+          return;
+        }
+      }
+      const base = emptyDraft(s.activeProfileId ?? ps[0]?.id ?? '');
+      const form = s.lastMedicineForm ?? 'tablet';
+      const unit = FORMS.find((f) => f.value === form)?.unit ?? 'tablet';
+      setDraft({ ...base, form, doseUnit: unit, food: s.lastMedicineFood ?? 'any' });
     })();
-  }, [id]);
+  }, [id, copyFrom]);
 
   const set = <K extends keyof MedicineDraft>(k: K, v: MedicineDraft[K]) =>
     setDraft((d) => (d ? { ...d, [k]: v } : d));
@@ -163,10 +186,44 @@ export default function EditMedicine() {
     }
     setSaving(true);
     try {
-      if (id) await updateMedicine(id, final);
-      else await createMedicine(final);
-      if ((await getPermission()) === 'undetermined') await requestPermission();
-      router.back();
+      if (id) {
+        await updateMedicine(id, final);
+        if ((await getPermission()) === 'undetermined') await requestPermission();
+        router.back();
+      } else {
+        await createMedicine(final);
+        await updateSettings({
+          activeProfileId: final.profileId,
+          lastMedicineForm: final.form,
+          lastMedicineFood: final.food,
+        });
+        setPastNames((prev) => [final.name, ...prev.filter((n) => n.toLowerCase() !== final.name.toLowerCase())]);
+        if ((await getPermission()) === 'undetermined') await requestPermission();
+        Alert.alert('Saved', `${final.name} added.`, [
+          {
+            text: 'Add another',
+            onPress: () => {
+              setDraft((d) =>
+                d
+                  ? {
+                      ...d,
+                      name: '',
+                      strength: '',
+                      stock: null,
+                      refillAt: null,
+                      notes: '',
+                      color: medicineColors[Math.floor(Math.random() * medicineColors.length)],
+                    }
+                  : d,
+              );
+              setStockText('');
+              setRefillText('');
+              setErrors({});
+            },
+          },
+          { text: 'Done', onPress: () => router.back() },
+        ]);
+      }
     } catch (err) {
       Alert.alert('Could not save', err instanceof Error ? err.message : String(err));
     } finally {
@@ -200,6 +257,16 @@ export default function EditMedicine() {
           submitBehavior="submit"
           onSubmitEditing={() => strengthRef.current?.focus()}
         />
+        {(() => {
+          const suggestions = suggestMedicineNames(draft.name, pastNames);
+          return suggestions.length > 0 ? (
+            <ChipRow>
+              {suggestions.map((s) => (
+                <Chip key={s} label={s} onPress={() => set('name', s)} />
+              ))}
+            </ChipRow>
+          ) : null;
+        })()}
         {(() => {
           const owner = profiles.find((p) => p.id === draft.profileId);
           const clash = owner && draft.name.trim().length >= 3 ? allergyMatches(draft.name, owner.allergies) : [];

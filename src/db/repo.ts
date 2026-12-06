@@ -230,6 +230,22 @@ export async function listMedicines(profileId?: string): Promise<Medicine[]> {
   return rows.map(toMedicine);
 }
 
+/** Past medicine names across all people (including deleted), most recent first. */
+export async function listAllMedicineNames(): Promise<string[]> {
+  const db = await getDb();
+  const rows = await db.getAllAsync<{ name: string }>('SELECT name FROM medicines ORDER BY updated_at DESC');
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const r of rows) {
+    const n = r.name.trim();
+    const k = n.toLowerCase();
+    if (!n || seen.has(k)) continue;
+    seen.add(k);
+    out.push(n);
+  }
+  return out;
+}
+
 export async function getMedicine(id: string): Promise<Medicine | null> {
   const db = await getDb();
   const r = await db.getFirstAsync<MedicineRow>('SELECT * FROM medicines WHERE id = ?', id);

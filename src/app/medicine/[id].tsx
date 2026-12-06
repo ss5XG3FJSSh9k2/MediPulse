@@ -158,6 +158,12 @@ export default function MedicineDetail() {
       <View style={{ gap: space.sm, marginTop: space.lg }}>
         <Button title="Edit" icon="create-outline" onPress={() => router.push(`/medicine/edit?id=${med.id}`)} />
         <Button
+          title="Add another like this"
+          icon="copy-outline"
+          kind="secondary"
+          onPress={() => router.push(`/medicine/edit?copyFrom=${med.id}`)}
+        />
+        <Button
           title={med.paused ? 'Resume reminders' : 'Pause reminders'}
           icon={med.paused ? 'play-outline' : 'pause-outline'}
           kind="secondary"

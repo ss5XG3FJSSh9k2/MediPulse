@@ -463,3 +463,15 @@ test('groupOpenByTime and grouped reminder plan', async () => {
   assert.equal(evening.length, 1);
   assert.equal(evening[0].medicineIds, undefined);
 });
+
+test('suggestMedicineNames matches past names first, then bundled generics', async () => {
+  const { suggestMedicineNames } = await import('./medicineNames');
+  assert.deepEqual(suggestMedicineNames('m', ['Metformin']), []);
+  const res = suggestMedicineNames('met', ['Methotrexate', 'Dolo']);
+  assert.equal(res[0], 'Methotrexate');
+  assert.ok(res.includes('Metformin'));
+  assert.ok(res.length <= 6);
+  // Word-start matching
+  const vit = suggestMedicineNames('b12', []);
+  assert.ok(vit.includes('Vitamin B12'));
+});
