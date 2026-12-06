@@ -1,5 +1,5 @@
-import React, { useMemo, useState } from 'react';
-import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
+import React, { useCallback, useMemo, useState } from 'react';
+import { Alert, LayoutAnimation, Pressable, StyleSheet, Text, View } from 'react-native';
 import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
@@ -11,7 +11,7 @@ import { addDays, dateKey, formatDay, formatTime12, parseSlot, timeOf } from '@/
 import { upcomingAppointments } from '@/domain/appointments';
 import { notifyLowStock } from '@/notify/reminders';
 import { useAppData } from '@/state/useData';
-import { Button, Card, Dot, Empty, Pill, Screen, SectionLabel } from '@/ui/components';
+import { Button, Card, Dot, Empty, Pill, Screen, SectionLabel, UndoBar } from '@/ui/components';
 import { doseLabel, foodLabel, STATE_LABEL, stockLabel } from '@/ui/labels';
 import { ProfileSwitcher } from '@/ui/ProfileSwitcher';
 import { colors, radius, space, type } from '@/ui/theme';
@@ -34,16 +34,22 @@ function greeting(d: Date): string {
 export default function Today() {
   const { data } = useAppData(1);
   const [busyKey, setBusyKey] = useState<string | null>(null);
+  const [doneOpen, setDoneOpen] = useState(false);
+  const [undoState, setUndoState] = useState<{ key: string; message: string; logId: string } | null>(null);
+
+  const dismissUndo = useCallback(() => setUndoState(null), []);
 
   const view = useMemo(() => {
     if (!data) return null;
     const { medicines, logs, now, settings } = data;
-    const occ = occurrencesOnDay(medicines, now);
+    const occ = occurrencesOnDay(medicines, now, logs);
     const byKey = indexLogs(logs);
     const items = occ.map((o) => {
       const log = byKey.get(o.key);
       return { occ: o, log, state: occurrenceState(o, log, now, settings.missedAfterMinutes) };
     });
+    const openItems = items.filter((i) => i.state === 'upcoming' || i.state === 'due' || i.state === 'missed');
+    const doneItems = items.filter((i) => i.state === 'taken' || i.state === 'skipped');
     const medById = new Map(medicines.map((m) => [m.id, m]));
     const asNeeded = medicines.filter((m) => m.frequency === 'as_needed' && !m.paused);
     const today = dateKey(now);
@@ -53,11 +59,20 @@ export default function Today() {
     const nextUp = items.find((i) => i.state === 'due' || i.state === 'upcoming');
     const tomorrow = dateKey(addDays(now, 1));
     const soonAppt = upcomingAppointments(data.appointments, now).find((a) => a.at.slice(0, 10) <= tomorrow) ?? null;
-    return { items, medById, asNeeded, prnToday, low, done, nextUp, soonAppt };
+    return { items, openItems, doneItems, medById, asNeeded, prnToday, low, done, nextUp, soonAppt };
   }, [data]);
 
   if (!data || !view) return <Screen>{null}</Screen>;
   const { profile, profiles, now, settings } = data;
+
+  const animateList = () => {
+    LayoutAnimation.configureNext({
+      duration: 200,
+      create: { type: 'easeInEaseOut', property: 'opacity' },
+      update: { type: 'easeInEaseOut' },
+      delete: { type: 'easeInEaseOut', property: 'opacity' },
+    });
+  };
 
   const act = async (o: DoseOccurrence, what: 'taken' | 'skipped' | 'snooze') => {
     setBusyKey(o.key);
@@ -67,8 +82,15 @@ export default function Today() {
         Haptics.selectionAsync().catch(() => undefined);
         Alert.alert('Snoozed', `We will remind you again at ${formatTime12(timeOf(until))}.`);
       } else {
+        animateList();
         const r = await logDose(o.medicineId, o.scheduledFor, what);
         Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => undefined);
+        const medName = view.medById.get(o.medicineId)?.name ?? 'Dose';
+        setUndoState({
+          key: r.log.id,
+          message: `${medName} ${what === 'taken' ? 'taken' : 'skipped'}`,
+          logId: r.log.id,
+        });
         if (r.lowStock) await notifyLowStock(r.lowStock);
       }
     } catch (e) {
@@ -79,10 +101,9 @@ export default function Today() {
   };
 
   const undo = (log: DoseLog) => {
-    Alert.alert('Undo this?', 'The dose will go back to not taken.', [
-      { text: 'Cancel', style: 'cancel' },
-      { text: 'Undo', style: 'destructive', onPress: () => void undoDose(log.id) },
-    ]);
+    animateList();
+    void undoDose(log.id);
+    if (undoState?.logId === log.id) setUndoState(null);
   };
 
   const takePrn = async (m: Medicine) => {
@@ -95,7 +116,8 @@ export default function Today() {
   const pct = total ? Math.round((view.done / total) * 100) : 0;
 
   return (
-    <Screen>
+    <View style={{ flex: 1 }}>
+      <Screen>
       <View style={{ flexDirection: 'row', alignItems: 'flex-start' }}>
         <View style={{ flex: 1 }}>
           <Text style={type.small}>{formatDay(now)}</Text>
@@ -172,11 +194,13 @@ export default function Today() {
           ) : null}
 
           {total > 0 ? <SectionLabel>Schedule</SectionLabel> : null}
-          {view.items.map(({ occ, log, state }) => {
+          {total > 0 && view.openItems.length === 0 ? (
+            <Text style={[type.small, { marginBottom: space.md }]}>All done for today</Text>
+          ) : null}
+          {view.openItems.map(({ occ, state }) => {
             const med = view.medById.get(occ.medicineId);
             if (!med) return null;
             const c = STATE_COLORS[state];
-            const open = state === 'upcoming' || state === 'due' || state === 'missed';
             return (
               <Card key={occ.key} style={state === 'due' ? { borderColor: '#F3D9B5', borderWidth: 1.5 } : undefined}>
                 <Pressable onPress={() => router.push(`/medicine/${med.id}`)} style={styles.doseHead}>
@@ -196,32 +220,71 @@ export default function Today() {
                   </View>
                   <Pill label={STATE_LABEL[state]} fg={c.fg} bg={c.bg} />
                 </Pressable>
-                {open ? (
-                  <View style={styles.actions}>
-                    <Button
-                      title="Take"
-                      icon="checkmark"
-                      small
-                      onPress={() => void act(occ, 'taken')}
-                      loading={busyKey === occ.key}
-                      style={{ flex: 1 }}
-                    />
-                    {state !== 'upcoming' ? (
-                      <Button title="Snooze" kind="secondary" small onPress={() => void act(occ, 'snooze')} style={{ flex: 1 }} />
-                    ) : null}
-                    <Button title="Skip" kind="ghost" small onPress={() => void act(occ, 'skipped')} style={{ flex: 1 }} />
-                  </View>
-                ) : log ? (
-                  <Pressable onPress={() => undo(log)} style={styles.logged} accessibilityLabel="Undo">
-                    <Text style={type.small}>
-                      {log.status === 'taken' ? 'Taken' : 'Skipped'} at {formatTime12(timeOf(new Date(log.loggedAt)))}
-                    </Text>
-                    <Text style={[type.small, { color: colors.primary, fontWeight: '600' }]}>Undo</Text>
-                  </Pressable>
-                ) : null}
+                <View style={styles.actions}>
+                  <Button
+                    title="Take"
+                    icon="checkmark"
+                    small
+                    onPress={() => void act(occ, 'taken')}
+                    loading={busyKey === occ.key}
+                    style={{ flex: 1 }}
+                  />
+                  {state !== 'upcoming' ? (
+                    <Button title="Snooze" kind="secondary" small onPress={() => void act(occ, 'snooze')} style={{ flex: 1 }} />
+                  ) : null}
+                  <Button title="Skip" kind="ghost" small onPress={() => void act(occ, 'skipped')} style={{ flex: 1 }} />
+                </View>
               </Card>
             );
           })}
+
+          {view.doneItems.length > 0 ? (
+            <View style={{ marginTop: space.md, marginBottom: space.md }}>
+              <Pressable
+                onPress={() => {
+                  animateList();
+                  setDoneOpen((v) => !v);
+                }}
+                style={styles.doneHeader}
+                accessibilityRole="button"
+                accessibilityState={{ expanded: doneOpen }}
+              >
+                <Text style={type.label}>Done today ({view.doneItems.length})</Text>
+                <Ionicons name={doneOpen ? 'chevron-up' : 'chevron-down'} size={18} color={colors.inkSoft} />
+              </Pressable>
+              {doneOpen ? (
+                <Card style={{ paddingVertical: space.sm }}>
+                  {view.doneItems.map(({ occ, log }, idx) => {
+                    const med = view.medById.get(occ.medicineId);
+                    if (!med || !log) return null;
+                    return (
+                      <View
+                        key={occ.key}
+                        style={[
+                          styles.doneRow,
+                          idx > 0 && { borderTopWidth: 1, borderTopColor: colors.line },
+                        ]}
+                      >
+                        <Text style={styles.doneTime}>{formatTime12(occ.scheduledFor.slice(11))}</Text>
+                        <View style={{ flex: 1 }}>
+                          <Text style={[type.body, { fontWeight: '600' }]} numberOfLines={1}>
+                            {med.name}
+                            {med.strength ? ` ${med.strength}` : ''}
+                          </Text>
+                          <Text style={type.small}>
+                            {log.status === 'taken' ? 'Taken' : 'Skipped'} at {formatTime12(timeOf(new Date(log.loggedAt)))}
+                          </Text>
+                        </View>
+                        <Pressable onPress={() => undo(log)} hitSlop={8} accessibilityRole="button" accessibilityLabel={`Undo ${med.name}`}>
+                          <Text style={[type.small, { color: colors.primary, fontWeight: '600' }]}>Undo</Text>
+                        </Pressable>
+                      </View>
+                    );
+                  })}
+                </Card>
+              ) : null}
+            </View>
+          ) : null}
 
           {view.asNeeded.length > 0 ? (
             <>
@@ -258,7 +321,19 @@ export default function Today() {
           />
         </>
       )}
-    </Screen>
+      </Screen>
+      <UndoBar
+        message={undoState?.message ?? null}
+        actionKey={undoState?.key}
+        onUndo={() => {
+          if (!undoState) return;
+          animateList();
+          void undoDose(undoState.logId);
+          setUndoState(null);
+        }}
+        onDismiss={dismissUndo}
+      />
+    </View>
   );
 }
 
@@ -281,4 +356,17 @@ const styles = StyleSheet.create({
   time: { width: 70, fontSize: 15, fontWeight: '700', color: colors.ink },
   actions: { flexDirection: 'row', gap: space.sm, marginTop: space.md },
   logged: { flexDirection: 'row', justifyContent: 'space-between', marginTop: space.md, paddingTop: space.sm, borderTopWidth: 1, borderTopColor: colors.line },
+  doneHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: space.sm,
+  },
+  doneRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.md,
+    paddingVertical: space.sm,
+  },
+  doneTime: { width: 68, fontSize: 13, fontWeight: '600', color: colors.inkSoft },
 });

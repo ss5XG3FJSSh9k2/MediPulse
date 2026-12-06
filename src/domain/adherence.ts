@@ -50,7 +50,7 @@ export function adherence(
   to.setHours(23, 59, 59, 999);
   // Include paused / ended medicines for the past: history should not vanish when paused.
   const visible = meds.filter((m) => !m.deletedAt).map((m) => ({ ...m, paused: false }));
-  const occ = occurrencesBetween(visible, from, to);
+  const occ = occurrencesBetween(visible, from, to, logs);
   const byKey = indexLogs(logs);
 
   const dayMap = new Map<string, DayStats>();

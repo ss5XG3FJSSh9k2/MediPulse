@@ -218,6 +218,7 @@ async function rebuildOnce(): Promise<void> {
     }
   }
   for (const p of plan) {
+    if (p.at.getTime() < Date.now() + 5000) continue;
     const med = medById.get(p.medicineId);
     if (!med) continue;
     try {

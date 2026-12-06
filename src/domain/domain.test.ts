@@ -368,3 +368,35 @@ test('person names, phones, birth dates, medicine names and list soft checks', a
   assert.equal(toggleListItem('penicillin, Dust', 'Penicillin'), 'Dust');
   assert.equal(hasListItem('penicillin, Dust', 'Penicillin'), true);
 });
+
+test('doses before medicine createdAt are excluded unless logged, and daysLeftText', async () => {
+  const { daysLeftText } = await import('./schedule');
+  const created = new Date(2026, 11, 5, 20, 46, 0).toISOString();
+  const m = med({ startDate: '2026-12-05', times: ['08:00'], createdAt: created });
+  const day = new Date(2026, 11, 5, 21, 0, 0);
+  const tomorrow = new Date(2026, 11, 6, 9, 0, 0);
+
+  // No 08:00 dose on creation day, has one tomorrow
+  assert.equal(occurrencesOnDay([m], day).length, 0);
+  assert.equal(occurrencesOnDay([m], tomorrow).length, 1);
+
+  // Adherence on creation day counts 0 of 0
+  const rep0 = adherence([m], [], day, 1, 60);
+  assert.equal(rep0.totals.scheduled, 0);
+
+  // Reminders on creation day exclude 08:00
+  const rem = planReminders([m], [profile], [], [], { followUpMinutes: 15 }, day);
+  assert.equal(rem.every((r) => r.scheduledFor !== '2026-12-05T08:00'), true);
+
+  // With a log for 08:00 that day, it counts
+  const pastLog = log(m.id, '2026-12-05T08:00', 'taken');
+  assert.equal(occurrencesOnDay([m], day, [pastLog]).length, 1);
+  const rep1 = adherence([m], [pastLog], day, 1, 60);
+  assert.equal(rep1.totals.scheduled, 1);
+  assert.equal(rep1.totals.taken, 1);
+
+  // daysLeftText
+  assert.equal(daysLeftText(0), 'less than a day left');
+  assert.equal(daysLeftText(1), 'about 1 day');
+  assert.equal(daysLeftText(5), 'about 5 days');
+});

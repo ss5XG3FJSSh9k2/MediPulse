@@ -45,7 +45,7 @@ export function planReminders(
   const end = addMinutes(now, WINDOW_HOURS * 60);
   // Look back far enough that a follow-up for a dose due a little earlier still fires.
   const lookBack = addMinutes(now, -Math.max(settings.followUpMinutes, 0) - 1);
-  const occ = occurrencesBetween(active, lookBack, end);
+  const occ = occurrencesBetween(active, lookBack, end, logs);
   const logged = indexLogs(logs);
   const snoozed = new Map(snoozes.map((s) => [occurrenceKey(s.medicineId, s.scheduledFor), s]));
 

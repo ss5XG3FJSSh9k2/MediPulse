@@ -41,9 +41,16 @@ export function isScheduledOn(med: Medicine, day: Date): boolean {
   }
 }
 
-/** All dose occurrences between `from` and `to` (both inclusive), sorted by time. */
-export function occurrencesBetween(meds: Medicine[], from: Date, to: Date): DoseOccurrence[] {
+/** All dose occurrences between `from` and `to` (both inclusive), sorted by time.
+ * Occurrences before a medicine's `createdAt` are excluded unless a dose log exists for them. */
+export function occurrencesBetween(
+  meds: Medicine[],
+  from: Date,
+  to: Date,
+  logs: DoseLog[] = [],
+): DoseOccurrence[] {
   const out: DoseOccurrence[] = [];
+  const logged = logs.length > 0 ? indexLogs(logs) : null;
   const firstDay = startOfDay(from);
   const span = daysBetween(firstDay, to);
   for (let i = 0; i <= span; i++) {
@@ -51,12 +58,16 @@ export function occurrencesBetween(meds: Medicine[], from: Date, to: Date): Dose
     const key = dateKey(day);
     for (const med of meds) {
       if (!isScheduledOn(med, day)) continue;
+      const createdMs = med.createdAt ? new Date(med.createdAt).getTime() : 0;
+      const minMs = Number.isFinite(createdMs) ? createdMs : 0;
       for (const t of med.times) {
         const scheduledFor = `${key}T${t}`;
         const at = parseSlot(scheduledFor);
         if (at < from || at > to) continue;
+        const occKey = occurrenceKey(med.id, scheduledFor);
+        if (at.getTime() < minMs && !(logged && logged.has(occKey))) continue;
         out.push({
-          key: occurrenceKey(med.id, scheduledFor),
+          key: occKey,
           medicineId: med.id,
           profileId: med.profileId,
           scheduledFor,
@@ -70,11 +81,11 @@ export function occurrencesBetween(meds: Medicine[], from: Date, to: Date): Dose
 }
 
 /** Occurrences for one whole local day. */
-export function occurrencesOnDay(meds: Medicine[], day: Date): DoseOccurrence[] {
+export function occurrencesOnDay(meds: Medicine[], day: Date, logs: DoseLog[] = []): DoseOccurrence[] {
   const s = startOfDay(day);
   const e = new Date(s.getTime());
   e.setHours(23, 59, 59, 999);
-  return occurrencesBetween(meds, s, e);
+  return occurrencesBetween(meds, s, e, logs);
 }
 
 export function indexLogs(logs: DoseLog[]): Map<string, DoseLog> {
@@ -136,6 +147,12 @@ export function daysOfStockLeft(med: Medicine): number | null {
   if (med.frequency === 'interval') dosesPerDay = med.times.length / Math.max(1, med.intervalDays);
   if (dosesPerDay <= 0) return null;
   return Math.floor(med.stock / (perDose * dosesPerDay));
+}
+
+export function daysLeftText(days: number): string {
+  if (days < 1) return 'less than a day left';
+  if (days === 1) return 'about 1 day';
+  return `about ${days} days`;
 }
 
 export function isLowStock(med: Medicine): boolean {

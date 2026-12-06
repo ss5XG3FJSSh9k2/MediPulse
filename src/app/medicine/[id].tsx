@@ -4,7 +4,7 @@ import { router, Stack, useLocalSearchParams } from 'expo-router';
 
 import { deleteMedicine, getMedicine, getSettings, listLogs, setMedicinePaused, setMedicineStock } from '@/db/repo';
 import { adherence } from '@/domain/adherence';
-import { daysOfStockLeft, isCourseOver, isLowStock, scheduleSummary } from '@/domain/schedule';
+import { daysLeftText, daysOfStockLeft, isCourseOver, isLowStock, scheduleSummary } from '@/domain/schedule';
 import type { DoseLog, Medicine, Settings } from '@/domain/types';
 import { addDays, formatDay, formatTime12, parseDateKey, parseSlot, startOfDay, timeOf } from '@/domain/time';
 import { onDataChanged } from '@/state/events';
@@ -115,7 +115,9 @@ export default function MedicineDetail() {
         {med.stock != null ? (
           <>
             <Text style={type.h3}>{stockLabel(med)}</Text>
-            {days != null ? <Text style={type.small}>Enough for about {days} day{days === 1 ? '' : 's'}</Text> : null}
+            {days != null ? (
+              <Text style={type.small}>{days < 1 ? 'Less than a day left' : `Enough for ${daysLeftText(days)}`}</Text>
+            ) : null}
             {med.refillAt != null ? <Text style={type.small}>Refill reminder at {med.refillAt}</Text> : null}
           </>
         ) : (

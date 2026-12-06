@@ -2,7 +2,7 @@ import React from 'react';
 import { Text, View } from 'react-native';
 import { router } from 'expo-router';
 
-import { daysOfStockLeft, isCourseOver, isLowStock, scheduleSummary } from '@/domain/schedule';
+import { daysLeftText, daysOfStockLeft, isCourseOver, isLowStock, scheduleSummary } from '@/domain/schedule';
 import { formatTime12 } from '@/domain/time';
 import { useAppData } from '@/state/useData';
 import { Button, Card, Dot, Empty, Pill, Screen, SectionLabel, Title } from '@/ui/components';
@@ -35,7 +35,7 @@ export default function Medicines() {
             {m.stock != null ? (
               <Text style={[type.small, { marginTop: 2, color: low ? colors.due : colors.inkSoft }]}>
                 {stockLabel(m)}
-                {days != null ? ` · about ${days} day${days === 1 ? '' : 's'}` : ''}
+                {days != null ? ` · ${daysLeftText(days)}` : ''}
               </Text>
             ) : null}
           </View>

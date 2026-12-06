@@ -1,6 +1,6 @@
 // Shared building blocks. Plain React Native, no italics, large touch targets.
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Platform,
@@ -445,6 +445,40 @@ export function TimeButton({ value, onChange, onRemove }: { value: string; onCha
   );
 }
 
+export function UndoBar({
+  message,
+  actionKey,
+  onUndo,
+  onDismiss,
+  durationMs = 5000,
+}: {
+  message: string | null;
+  actionKey?: string | number;
+  onUndo: () => void;
+  onDismiss: () => void;
+  durationMs?: number;
+}) {
+  useEffect(() => {
+    if (!message) return;
+    const t = setTimeout(onDismiss, durationMs);
+    return () => clearTimeout(t);
+  }, [message, actionKey, onDismiss, durationMs]);
+
+  if (!message) return null;
+  return (
+    <View style={styles.undoBarWrap} pointerEvents="box-none">
+      <View style={styles.undoBar}>
+        <Text style={styles.undoBarText} numberOfLines={2}>
+          {message}
+        </Text>
+        <Pressable onPress={onUndo} hitSlop={8} accessibilityRole="button" accessibilityLabel="Undo">
+          <Text style={styles.undoBarAction}>Undo</Text>
+        </Pressable>
+      </View>
+    </View>
+  );
+}
+
 export function DateButton({
   value,
   onChange,
@@ -592,4 +626,22 @@ const styles = StyleSheet.create({
   },
   timeText: { fontSize: 16, fontWeight: '600', color: colors.ink },
   iconBtn: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center' },
+  undoBarWrap: {
+    position: 'absolute',
+    left: space.lg,
+    right: space.lg,
+    bottom: space.md,
+  },
+  undoBar: {
+    backgroundColor: colors.ink,
+    borderRadius: radius.md,
+    paddingHorizontal: space.lg,
+    paddingVertical: 14,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: space.md,
+  },
+  undoBarText: { color: '#FFFFFF', fontSize: 15, fontWeight: '500', flex: 1 },
+  undoBarAction: { color: '#5EEAD4', fontSize: 15, fontWeight: '700' },
 });
