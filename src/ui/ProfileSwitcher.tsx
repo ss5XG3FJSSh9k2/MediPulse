@@ -9,7 +9,15 @@ import { Avatar } from './components';
 import { colors, radius, space } from './theme';
 
 /** Row of people to switch between. Shown only when there is more than one, plus an "Add" chip. */
-export function ProfileSwitcher({ profiles, activeId }: { profiles: Profile[]; activeId: string | null }) {
+export function ProfileSwitcher({
+  profiles,
+  activeId,
+  onSelect,
+}: {
+  profiles: Profile[];
+  activeId: string | null;
+  onSelect?: (id: string) => void;
+}) {
   return (
     <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.row}>
       {profiles.map((p) => {
@@ -17,7 +25,7 @@ export function ProfileSwitcher({ profiles, activeId }: { profiles: Profile[]; a
         return (
           <Pressable
             key={p.id}
-            onPress={() => void updateSettings({ activeProfileId: p.id })}
+            onPress={() => (onSelect ? onSelect(p.id) : void updateSettings({ activeProfileId: p.id }))}
             style={[styles.chip, active && { borderColor: p.color, backgroundColor: colors.surface }]}
             accessibilityRole="button"
             accessibilityState={{ selected: active }}

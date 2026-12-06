@@ -63,7 +63,7 @@ export function Screen({
 
 export function Title({ children, sub }: { children: React.ReactNode; sub?: string }) {
   return (
-    <View style={{ marginBottom: space.lg }}>
+    <View style={{ marginBottom: space.lg, paddingRight: 56 }}>
       <Text style={type.title}>{children}</Text>
       {sub ? <Text style={[type.small, { marginTop: 2 }]}>{sub}</Text> : null}
     </View>

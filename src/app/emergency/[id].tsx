@@ -3,31 +3,42 @@ import { Alert, Linking, Share, StyleSheet, Text, View } from 'react-native';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 
-import { getProfile, getSettings, listMedicines, updateSettings } from '@/db/repo';
-import { ageFrom } from '@/domain/health';
+import { getProfile, getSettings, listMedicines, listProfiles, updateSettings } from '@/db/repo';
+import { ageFrom, uniqueMedicines } from '@/domain/health';
 import type { Medicine, Profile } from '@/domain/types';
 import { emergencyText, pinEmergencyCard, unpinEmergencyCard } from '@/notify/reminders';
 import { onDataChanged } from '@/state/events';
 import { Avatar, Button, Card, Screen, ToggleRow } from '@/ui/components';
 import { doseLabel } from '@/ui/labels';
+import { ProfileSwitcher } from '@/ui/ProfileSwitcher';
 import { colors, radius, space, type } from '@/ui/theme';
 
 function call(phone: string) {
   Linking.openURL(`tel:${phone}`).catch(() => Alert.alert('Could not open the dialer', phone));
 }
 
+function doctorCallLabel(name: string): string {
+  const t = name.trim();
+  if (!t) return 'Call doctor';
+  return /^dr\.?\b/i.test(t) ? `Call ${t}` : `Call Dr. ${t}`;
+}
+
 export default function EmergencyCard() {
   const { id } = useLocalSearchParams<{ id: string }>();
+  const [overrideId, setOverrideId] = useState<string | null>(null);
+  const activeId = overrideId ?? id;
   const [p, setP] = useState<Profile | null | undefined>(undefined);
+  const [profiles, setProfiles] = useState<Profile[]>([]);
   const [meds, setMeds] = useState<Medicine[]>([]);
   const [pinned, setPinned] = useState(false);
 
   const load = useCallback(async () => {
-    const [x, s] = await Promise.all([getProfile(id), getSettings()]);
+    const [x, s, ps] = await Promise.all([getProfile(activeId), getSettings(), listProfiles()]);
+    setProfiles(ps);
     setP(x && !x.deletedAt ? x : null);
-    setPinned(s.pinnedEmergencyProfileId === id);
-    if (x) setMeds((await listMedicines(x.id)).filter((m) => !m.paused));
-  }, [id]);
+    setPinned(s.pinnedEmergencyProfileId === activeId);
+    if (x) setMeds(uniqueMedicines((await listMedicines(x.id)).filter((m) => !m.paused)));
+  }, [activeId]);
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- loads from SQLite, then subscribes to changes
@@ -69,6 +80,10 @@ export default function EmergencyCard() {
   return (
     <Screen edges={['bottom']}>
       <Stack.Screen options={{ title: 'Emergency card' }} />
+
+      {profiles.length > 1 ? (
+        <ProfileSwitcher profiles={profiles} activeId={p.id} onSelect={setOverrideId} />
+      ) : null}
 
       <View style={styles.header}>
         <Avatar name={p.name} color={p.color} size={56} />
@@ -137,22 +152,34 @@ export default function EmergencyCard() {
       ) : null}
 
       {p.emergencyPhone ? (
+        <View style={{ marginBottom: space.md }}>
+          <Button
+            title={p.emergencyName.trim() ? `Call ${p.emergencyName.trim()} (emergency contact)` : 'Call emergency contact'}
+            icon="call"
+            kind="danger"
+            onPress={() => call(p.emergencyPhone)}
+          />
+          <Text style={[type.small, { textAlign: 'center', marginTop: 4 }]}>{p.emergencyPhone}</Text>
+        </View>
+      ) : (
         <Button
-          title={`Call ${p.emergencyName || 'emergency contact'}`}
-          icon="call"
-          kind="danger"
-          onPress={() => call(p.emergencyPhone)}
-          style={{ marginBottom: space.sm }}
-        />
-      ) : null}
-      {p.doctorPhone ? (
-        <Button
-          title={`Call ${p.doctorName || 'doctor'}`}
-          icon="call-outline"
+          title="Add an emergency contact"
+          icon="person-add-outline"
           kind="secondary"
-          onPress={() => call(p.doctorPhone)}
-          style={{ marginBottom: space.sm }}
+          onPress={() => router.push(`/health/${p.id}`)}
+          style={{ marginBottom: space.md }}
         />
+      )}
+      {p.doctorPhone ? (
+        <View style={{ marginBottom: space.md }}>
+          <Button
+            title={doctorCallLabel(p.doctorName)}
+            icon="call-outline"
+            kind="secondary"
+            onPress={() => call(p.doctorPhone)}
+          />
+          <Text style={[type.small, { textAlign: 'center', marginTop: 4 }]}>{p.doctorPhone}</Text>
+        </View>
       ) : null}
       <Button title="Call 112 (emergency)" icon="alert-circle-outline" kind="ghost" onPress={() => call('112')} />
 

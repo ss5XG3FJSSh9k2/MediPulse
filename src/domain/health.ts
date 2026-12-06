@@ -72,6 +72,19 @@ export function toggleListItem(text: string, item: string): string {
   return joinList(next);
 }
 
+/** Keeps the first medicine for each name (case-insensitive). */
+export function uniqueMedicines<T extends { name: string }>(meds: T[]): T[] {
+  const seen = new Set<string>();
+  const out: T[] = [];
+  for (const m of meds) {
+    const k = m.name.trim().toLowerCase();
+    if (!k || seen.has(k)) continue;
+    seen.add(k);
+    out.push(m);
+  }
+  return out;
+}
+
 /**
  * Common drug families a patient may list as an allergy, with members a medicine name may contain.
  * Includes common Indian brand names. Deliberately small and conservative.

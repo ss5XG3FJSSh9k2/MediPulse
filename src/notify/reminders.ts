@@ -2,7 +2,7 @@
 // Local notifications: setup, permission, rebuilding the schedule, and handling taps/actions.
 // Everything works offline. The plan comes from src/domain/reminderPlan.ts.
 
-import { Platform } from 'react-native';
+import { Linking, Platform } from 'react-native';
 import * as Notifications from 'expo-notifications';
 
 import {
@@ -278,7 +278,24 @@ export async function handleResponse(response: Notifications.NotificationRespons
   if (handled.has(dedupe)) return null;
   handled.add(dedupe);
 
-  const data = (req.content.data ?? {}) as { medicineId?: string; scheduledFor?: string; url?: string };
+  const data = (req.content.data ?? {}) as {
+    kind?: string;
+    medicineId?: string;
+    scheduledFor?: string;
+    url?: string;
+    emergencyPhone?: string;
+  };
+  if (data.kind === 'emergency') {
+    if (response.actionIdentifier === ACTION_CALL_EMERGENCY && data.emergencyPhone) {
+      void Linking.openURL(`tel:${data.emergencyPhone}`).catch(() => undefined);
+      return typeof data.url === 'string' ? data.url : '/';
+    }
+    if (response.actionIdentifier === Notifications.DEFAULT_ACTION_IDENTIFIER) {
+      return typeof data.url === 'string' ? data.url : '/';
+    }
+    return null;
+  }
+
   const parsed = parseReminderId(req.identifier);
   const medicineId = parsed?.medicineId ?? data.medicineId;
   const scheduledFor = parsed?.scheduledFor ?? data.scheduledFor;
@@ -314,16 +331,26 @@ export function slotTime(scheduledFor: string): Date {
 }
 
 export const EMERGENCY_CHANNEL = 'emergency';
+export const EMERGENCY_CATEGORY = 'emergency';
+export const ACTION_CALL_EMERGENCY = 'CALL_EMERGENCY';
 const EMERGENCY_ID = 'emergency-card';
 
 /** Short emergency text for the lock screen. */
 export function emergencyText(p: Profile, medicineNames: string[]): { title: string; body: string } {
+  const uniqueNames: string[] = [];
+  const seen = new Set<string>();
+  for (const n of medicineNames) {
+    const k = n.trim().toLowerCase();
+    if (!k || seen.has(k)) continue;
+    seen.add(k);
+    uniqueNames.push(n);
+  }
   const parts: string[] = [];
   if (p.bloodGroup) parts.push(`Blood ${p.bloodGroup}`);
   parts.push(p.allergies.length ? `Allergic to: ${p.allergies.join(', ')}` : 'No known allergies');
   if (p.conditions.length) parts.push(`Conditions: ${p.conditions.join(', ')}`);
-  if (medicineNames.length) parts.push(`Takes: ${medicineNames.join(', ')}`);
-  if (p.emergencyPhone) parts.push(`Emergency contact: ${p.emergencyName || 'call'} ${p.emergencyPhone}`);
+  if (uniqueNames.length) parts.push(`Takes: ${uniqueNames.join(', ')}`);
+  if (p.emergencyPhone) parts.push(`Contact: ${p.emergencyName.trim() || 'call'} ${p.emergencyPhone}`);
   return { title: `Medical info: ${p.name}`, body: parts.join(' · ') };
 }
 
@@ -344,6 +371,12 @@ export async function pinEmergencyCard(p: Profile, medicineNames: string[]): Pro
       showBadge: false,
     });
   }
+  if (p.emergencyPhone) {
+    const contactLabel = p.emergencyName.trim() ? `Call ${p.emergencyName.trim()}` : 'Call emergency contact';
+    await Notifications.setNotificationCategoryAsync(EMERGENCY_CATEGORY, [
+      { identifier: ACTION_CALL_EMERGENCY, buttonTitle: contactLabel, options: { opensAppToForeground: true } },
+    ]);
+  }
   await Notifications.dismissNotificationAsync(EMERGENCY_ID).catch(() => undefined);
   const { title, body } = emergencyText(p, medicineNames);
   await Notifications.scheduleNotificationAsync({
@@ -354,7 +387,8 @@ export async function pinEmergencyCard(p: Profile, medicineNames: string[]): Pro
       sticky: true,
       autoDismiss: false,
       sound: false,
-      data: { kind: 'emergency', url: `/emergency/${p.id}` },
+      categoryIdentifier: p.emergencyPhone ? EMERGENCY_CATEGORY : undefined,
+      data: { kind: 'emergency', url: `/emergency/${p.id}`, emergencyPhone: p.emergencyPhone || undefined },
     },
     trigger: Platform.OS === 'android' ? { channelId: EMERGENCY_CHANNEL } : null,
   });

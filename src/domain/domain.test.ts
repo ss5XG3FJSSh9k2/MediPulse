@@ -400,3 +400,17 @@ test('doses before medicine createdAt are excluded unless logged, and daysLeftTe
   assert.equal(daysLeftText(1), 'about 1 day');
   assert.equal(daysLeftText(5), 'about 5 days');
 });
+
+test('uniqueMedicines keeps the first medicine per name case-insensitively', async () => {
+  const { uniqueMedicines } = await import('./health');
+  const list = [
+    med({ id: '1', name: 'Freedays', doseAmount: 1 }),
+    med({ id: '2', name: 'freedays', doseAmount: 2 }),
+    med({ id: '3', name: 'Dolo 650', doseAmount: 1 }),
+  ];
+  const unique = uniqueMedicines(list);
+  assert.deepEqual(
+    unique.map((m) => m.id),
+    ['1', '3'],
+  );
+});
