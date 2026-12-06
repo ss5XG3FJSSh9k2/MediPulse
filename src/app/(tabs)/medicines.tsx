@@ -123,12 +123,20 @@ export default function Medicines() {
               />
             ) : (
               <>
-                <Button
-                  title="Add a medicine"
-                  icon="add"
-                  onPress={() => router.push('/medicine/edit')}
-                  style={{ marginBottom: space.md }}
-                />
+                <View style={{ flexDirection: 'row', gap: space.sm, marginBottom: space.md }}>
+                  <Button
+                    title="Add a medicine"
+                    icon="add"
+                    onPress={() => router.push('/medicine/edit')}
+                    style={{ flex: 1 }}
+                  />
+                  <Button
+                    title="Scan a bill"
+                    icon="scan-outline"
+                    kind="secondary"
+                    onPress={() => router.push('/medicine/scan?mode=bill')}
+                  />
+                </View>
                 {totalCount > 5 ? (
                   <View style={styles.searchWrap}>
                     <Ionicons name="search" size={18} color={colors.inkSoft} />

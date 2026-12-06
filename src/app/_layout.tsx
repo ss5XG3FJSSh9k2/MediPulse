@@ -102,6 +102,7 @@ export default function RootLayout() {
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
         <Stack.Screen name="welcome" options={{ headerShown: false, gestureEnabled: false }} />
         <Stack.Screen name="medicine/edit" options={{ title: 'Medicine', presentation: 'modal' }} />
+        <Stack.Screen name="medicine/scan" options={{ title: 'Scan', presentation: 'fullScreenModal' }} />
         <Stack.Screen name="medicine/[id]" options={{ title: '' }} />
         <Stack.Screen name="profiles" options={{ title: 'People' }} />
         <Stack.Screen name="sync" options={{ title: 'Account and sync' }} />

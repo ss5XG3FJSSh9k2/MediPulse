@@ -475,3 +475,48 @@ test('suggestMedicineNames matches past names first, then bundled generics', asy
   const vit = suggestMedicineNames('b12', []);
   assert.ok(vit.includes('Vitamin B12'));
 });
+
+test('parsePack and parseBill read strips, syrup boxes, bills and reject nonsense', async () => {
+  const { parsePack, parseBill } = await import('./packText');
+
+  // Dolo 650 strip
+  const dolo = parsePack([
+    { text: 'DOLO 650', height: 64 },
+    { text: 'Paracetamol Tablets IP', height: 24 },
+    { text: 'Each uncoated tablet contains: Paracetamol IP 650 mg', height: 18 },
+    { text: 'MRP Rs. 33.76', height: 16 },
+  ]);
+  assert.equal(dolo.name, 'Dolo 650');
+  assert.equal(dolo.strength, '650 mg');
+  assert.equal(dolo.form, 'tablet');
+  assert.ok(dolo.contains.toLowerCase().includes('contains'));
+  assert.equal(dolo.confidence, 'high');
+
+  // Syrup box with 5 ml
+  const syrup = parsePack([
+    { text: 'AMBROXOL SYRUP', height: 50 },
+    { text: 'Each 5 ml contains Ambroxol 30 mg', height: 20 },
+  ]);
+  assert.equal(syrup.name, 'Ambroxol Syrup');
+  assert.equal(syrup.strength, '5 ml');
+  assert.equal(syrup.form, 'syrup');
+  assert.equal(syrup.confidence, 'high');
+
+  // Nonsense / handwritten
+  const junk = parsePack([{ text: 'x1?', height: 12 }]);
+  assert.equal(junk.confidence, 'low');
+
+  // Pharmacy bill with 3 medicines and GST line
+  const bill = parseBill([
+    { text: 'Apollo Pharmacy', top: 10, left: 20, height: 24 },
+    { text: 'Metformin 500 mg 30 45.00', top: 80, left: 20, height: 20 },
+    { text: 'Amlodipine 5 mg 15 32.50', top: 110, left: 20, height: 20 },
+    { text: 'Atorvastatin 10 mg 10 85.00', top: 140, left: 20, height: 20 },
+    { text: 'GST 12% 19.50', top: 180, left: 20, height: 20 },
+    { text: 'Grand Total 182.00', top: 210, left: 20, height: 22 },
+  ]);
+  assert.equal(bill.length, 3);
+  assert.deepEqual(bill[0], { name: 'Metformin', strength: '500 mg', quantity: 30 });
+  assert.deepEqual(bill[1], { name: 'Amlodipine', strength: '5 mg', quantity: 15 });
+  assert.deepEqual(bill[2], { name: 'Atorvastatin', strength: '10 mg', quantity: 10 });
+});

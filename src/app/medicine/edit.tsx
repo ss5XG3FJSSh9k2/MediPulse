@@ -1,6 +1,6 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Pressable, Text, View } from 'react-native';
-import { router, Stack, useLocalSearchParams } from 'expo-router';
+import { router, Stack, useFocusEffect, useLocalSearchParams } from 'expo-router';
 
 import { createMedicine, getMedicine, getSettings, listAllMedicineNames, listProfiles, updateMedicine, updateSettings } from '@/db/repo';
 import type { FoodInstruction, Frequency, MedicineForm, Profile } from '@/domain/types';
@@ -10,6 +10,7 @@ import { allergyMatches } from '@/domain/health';
 import { suggestMedicineNames } from '@/domain/medicineNames';
 import { COMMON_SHORTHANDS, DEFAULT_ROUTINE, parseShorthand, toShorthand, type Routine } from '@/domain/routine';
 import { requestPermission, getPermission } from '@/notify/reminders';
+import { clearPendingBillQueue, hasMoreBillItems, popNextBillItem, takePendingPackScan } from '@/scan/packScan';
 import {
   Button,
   Chip,
@@ -65,7 +66,7 @@ function numOrNull(s: string): number | null {
 }
 
 export default function EditMedicine() {
-  const { id, copyFrom } = useLocalSearchParams<{ id?: string; copyFrom?: string }>();
+  const { id, copyFrom, fromBill } = useLocalSearchParams<{ id?: string; copyFrom?: string; fromBill?: string }>();
   const strengthRef = useRef<InputRef>(null);
   const refillRef = useRef<InputRef>(null);
   const [draft, setDraft] = useState<MedicineDraft | null>(null);
@@ -79,6 +80,8 @@ export default function EditMedicine() {
   const [routine, setRoutine] = useState<Routine>(DEFAULT_ROUTINE);
   const [shortText, setShortText] = useState('');
   const [shortError, setShortError] = useState<string | undefined>();
+  const [fromPhoto, setFromPhoto] = useState<{ name?: boolean; strength?: boolean; form?: boolean; notes?: boolean }>({});
+  const [scanSuggestion, setScanSuggestion] = useState<string | null>(null);
 
   useEffect(() => {
     (async () => {
@@ -117,9 +120,57 @@ export default function EditMedicine() {
       const base = emptyDraft(s.activeProfileId ?? ps[0]?.id ?? '');
       const form = s.lastMedicineForm ?? 'tablet';
       const unit = FORMS.find((f) => f.value === form)?.unit ?? 'tablet';
-      setDraft({ ...base, form, doseUnit: unit, food: s.lastMedicineFood ?? 'any' });
+      let initial: MedicineDraft = { ...base, form, doseUnit: unit, food: s.lastMedicineFood ?? 'any' };
+      if (fromBill === '1') {
+        const billItem = popNextBillItem();
+        if (billItem) {
+          initial = {
+            ...initial,
+            name: billItem.name,
+            strength: billItem.strength,
+          };
+          if (billItem.quantity != null) setStockText(String(billItem.quantity));
+          setFromPhoto({ name: !!billItem.name, strength: !!billItem.strength });
+        }
+      }
+      setDraft(initial);
     })();
-  }, [id, copyFrom]);
+    return () => {
+      if (fromBill === '1') clearPendingBillQueue();
+    };
+  }, [id, copyFrom, fromBill]);
+
+  useFocusEffect(
+    useCallback(() => {
+      const scan = takePendingPackScan();
+      if (!scan) return;
+      const marked: { name?: boolean; strength?: boolean; form?: boolean; notes?: boolean } = {};
+      setDraft((d) => {
+        if (!d) return d;
+        const next = { ...d };
+        if (!next.name.trim() && scan.name) {
+          next.name = scan.name;
+          marked.name = true;
+        }
+        if (!next.strength.trim() && scan.strength) {
+          next.strength = scan.strength;
+          marked.strength = true;
+        }
+        if (scan.form && next.form === 'tablet' && !id) {
+          next.form = scan.form;
+          next.doseUnit = FORMS.find((f) => f.value === scan.form)?.unit ?? next.doseUnit;
+          marked.form = true;
+        }
+        if (!next.notes.trim() && scan.contains) {
+          next.notes = scan.contains;
+          marked.notes = true;
+        }
+        return next;
+      });
+      setFromPhoto((prev) => ({ ...prev, ...marked }));
+      if (scan.suggestion) setScanSuggestion(scan.suggestion);
+    }, [id]),
+  );
 
   const set = <K extends keyof MedicineDraft>(k: K, v: MedicineDraft[K]) =>
     setDraft((d) => (d ? { ...d, [k]: v } : d));
@@ -199,6 +250,30 @@ export default function EditMedicine() {
         });
         setPastNames((prev) => [final.name, ...prev.filter((n) => n.toLowerCase() !== final.name.toLowerCase())]);
         if ((await getPermission()) === 'undetermined') await requestPermission();
+        if (hasMoreBillItems()) {
+          const nextBill = popNextBillItem();
+          if (nextBill) {
+            setDraft((d) =>
+              d
+                ? {
+                    ...d,
+                    name: nextBill.name,
+                    strength: nextBill.strength,
+                    stock: null,
+                    refillAt: null,
+                    notes: '',
+                    color: medicineColors[Math.floor(Math.random() * medicineColors.length)],
+                  }
+                : d,
+            );
+            setStockText(nextBill.quantity != null ? String(nextBill.quantity) : '');
+            setRefillText('');
+            setFromPhoto({ name: !!nextBill.name, strength: !!nextBill.strength });
+            setScanSuggestion(null);
+            setErrors({});
+            return;
+          }
+        }
         Alert.alert('Saved', `${final.name} added.`, [
           {
             text: 'Add another',
@@ -218,6 +293,8 @@ export default function EditMedicine() {
               );
               setStockText('');
               setRefillText('');
+              setFromPhoto({});
+              setScanSuggestion(null);
               setErrors({});
             },
           },
@@ -235,6 +312,21 @@ export default function EditMedicine() {
     <>
       <Stack.Screen options={{ title: id ? 'Edit medicine' : 'Add medicine' }} />
       <Screen edges={['bottom']} footer={<Button title={id ? 'Save changes' : 'Save medicine'} onPress={save} loading={saving} />}>
+        {!id ? (
+          <View style={{ marginBottom: space.lg }}>
+            <Button
+              title="Scan the strip or box"
+              icon="scan-outline"
+              kind="secondary"
+              small
+              onPress={() => router.push('/medicine/scan?mode=pack')}
+            />
+            <Text style={[type.small, { marginTop: 6 }]}>
+              The photo is deleted after reading. Always check the details against the pack.
+            </Text>
+          </View>
+        ) : null}
+
         {profiles.length > 1 ? (
           <>
             <FieldLabel error={errors.profileId}>For</FieldLabel>
@@ -247,10 +339,14 @@ export default function EditMedicine() {
         ) : null}
 
         <Field
-          label="Medicine name"
+          label={fromPhoto.name ? 'Medicine name · from photo' : 'Medicine name'}
           placeholder="e.g. Paracetamol"
           value={draft.name}
-          onChangeText={(t) => set('name', t)}
+          onChangeText={(t) => {
+            set('name', t);
+            setFromPhoto((p) => (p.name ? { ...p, name: false } : p));
+            setScanSuggestion(null);
+          }}
           error={errors.name}
           autoCapitalize="words"
           returnKeyType="next"
@@ -259,10 +355,20 @@ export default function EditMedicine() {
         />
         {(() => {
           const suggestions = suggestMedicineNames(draft.name, pastNames);
-          return suggestions.length > 0 ? (
+          const all = scanSuggestion && !suggestions.includes(scanSuggestion)
+            ? [scanSuggestion, ...suggestions].slice(0, 6)
+            : suggestions;
+          return all.length > 0 ? (
             <ChipRow>
-              {suggestions.map((s) => (
-                <Chip key={s} label={s} onPress={() => set('name', s)} />
+              {all.map((s) => (
+                <Chip
+                  key={s}
+                  label={s}
+                  onPress={() => {
+                    set('name', s);
+                    setScanSuggestion(null);
+                  }}
+                />
               ))}
             </ChipRow>
           ) : null;
@@ -278,17 +384,28 @@ export default function EditMedicine() {
         })()}
         <Field
           ref={strengthRef}
-          label="Strength (optional)"
+          label={fromPhoto.strength ? 'Strength (optional) · from photo' : 'Strength (optional)'}
           placeholder="e.g. 500 mg"
           value={draft.strength}
-          onChangeText={(t) => set('strength', t)}
+          onChangeText={(t) => {
+            set('strength', t);
+            setFromPhoto((p) => (p.strength ? { ...p, strength: false } : p));
+          }}
           returnKeyType="done"
         />
 
-        <FieldLabel>Type</FieldLabel>
+        <FieldLabel>{fromPhoto.form ? 'Type · from photo' : 'Type'}</FieldLabel>
         <ChipRow>
           {FORMS.map((f) => (
-            <Chip key={f.value} label={f.label} selected={draft.form === f.value} onPress={() => setForm(f.value)} />
+            <Chip
+              key={f.value}
+              label={f.label}
+              selected={draft.form === f.value}
+              onPress={() => {
+                setForm(f.value);
+                setFromPhoto((p) => (p.form ? { ...p, form: false } : p));
+              }}
+            />
           ))}
         </ChipRow>
 
@@ -486,10 +603,13 @@ export default function EditMedicine() {
           ))}
         </View>
         <Field
-          label="Notes (optional)"
+          label={fromPhoto.notes ? 'Notes (optional) · from photo' : 'Notes (optional)'}
           placeholder="e.g. Prescribed by Dr. Rao for BP"
           value={draft.notes}
-          onChangeText={(t) => set('notes', t)}
+          onChangeText={(t) => {
+            set('notes', t);
+            setFromPhoto((p) => (p.notes ? { ...p, notes: false } : p));
+          }}
           multiline
           style={{ minHeight: 80, textAlignVertical: 'top' }}
         />
