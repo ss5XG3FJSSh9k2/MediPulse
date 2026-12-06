@@ -53,6 +53,22 @@ class ApiExceptionHandlerTest {
             .andExpect(jsonPath("$.message").value("Something went wrong"));
     }
 
+    @Test
+    void wrongMethodReturns405() throws Exception {
+        mockMvc.perform(get("/test/validate"))
+            .andExpect(status().isMethodNotAllowed())
+            .andExpect(jsonPath("$.message").value("Method not allowed"));
+    }
+
+    @Test
+    void wrongContentTypeReturns415() throws Exception {
+        mockMvc.perform(post("/test/validate")
+                .contentType(MediaType.TEXT_PLAIN)
+                .content("hello"))
+            .andExpect(status().isUnsupportedMediaType())
+            .andExpect(jsonPath("$.message").value("Unsupported content type"));
+    }
+
     @RestController
     static class TestController {
 
