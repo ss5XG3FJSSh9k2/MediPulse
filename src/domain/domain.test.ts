@@ -135,7 +135,9 @@ test('reminder plan keeps a follow-up for a dose that just passed', () => {
 });
 
 test('reminder plan is capped for iOS', () => {
-  const many = Array.from({ length: 10 }, (_, i) => med({ id: `m${i}`, times: ['06:00', '09:00', '12:00', '15:00', '18:00', '21:00'] }));
+  const many = Array.from({ length: 10 }, (_, i) =>
+    med({ id: `m${i}`, times: [`06:0${i}`, `12:0${i}`, `18:0${i}`, `21:0${i}`] }),
+  );
   const plan = planReminders(many, [profile], [], [], { followUpMinutes: 30 }, parseSlot('2026-12-02T00:00'));
   assert.equal(plan.length, MAX_PENDING);
 });
@@ -431,4 +433,33 @@ test('syncPrimaryEmergency and getEmergencyContacts', async () => {
 
   const legacy = getEmergencyContacts({ emergencyContacts: [], emergencyName: 'Rao', emergencyPhone: '9876500000' });
   assert.deepEqual(legacy, [{ name: 'Rao', phone: '9876500000', relation: '' }]);
+});
+
+test('groupOpenByTime and grouped reminder plan', async () => {
+  const { groupOpenByTime } = await import('./schedule');
+  const { parseGroupReminderId } = await import('./reminderPlan');
+  const now = new Date(2026, 11, 5, 8, 5, 0);
+  const m1 = med({ id: 'm1', name: 'A', times: ['08:00', '20:00'] });
+  const m2 = med({ id: 'm2', name: 'B', times: ['08:00'] });
+  const m3 = med({ id: 'm3', name: 'C', times: ['08:00', '21:00'] });
+
+  const occ = occurrencesOnDay([m1, m2, m3], now);
+  const items = occ.map((o) => ({ occ: o, state: occurrenceState(o, undefined, now, 60) }));
+  const groups = groupOpenByTime(items);
+  assert.equal(groups.length, 3);
+  assert.equal(groups[0].time, '08:00');
+  assert.equal(groups[0].items.length, 3);
+  assert.equal(groups[0].state, 'due');
+  assert.equal(groups[1].time, '20:00');
+  assert.equal(groups[1].items.length, 1);
+  assert.equal(groups[1].state, 'upcoming');
+
+  const plan = planReminders([m1, m2, m3], [profile], [], [], { followUpMinutes: 0 }, new Date(2026, 11, 5, 7, 0, 0));
+  const morning = plan.filter((r) => r.scheduledFor === '2026-12-05T08:00');
+  assert.equal(morning.length, 1);
+  assert.deepEqual(morning[0].medicineIds?.sort(), ['m1', 'm2', 'm3']);
+  assert.ok(parseGroupReminderId(morning[0].id));
+  const evening = plan.filter((r) => r.scheduledFor === '2026-12-05T20:00');
+  assert.equal(evening.length, 1);
+  assert.equal(evening[0].medicineIds, undefined);
 });

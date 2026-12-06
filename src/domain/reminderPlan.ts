@@ -19,6 +19,7 @@ export interface PlannedReminder {
   kind: PlannedKind;
   at: Date;
   medicineId: string;
+  medicineIds?: string[]; // set when >1 medicines of the same profile share this slot
   profileId: string;
   scheduledFor: string;
 }
@@ -30,6 +31,10 @@ export const WINDOW_HOURS = 72;
 
 export function reminderId(kind: PlannedKind, medicineId: string, scheduledFor: string): string {
   return `${kind}|${medicineId}|${scheduledFor}`;
+}
+
+export function groupReminderId(kind: PlannedKind, profileId: string, scheduledFor: string): string {
+  return `group|${kind}|${profileId}|${scheduledFor}`;
 }
 
 export function planReminders(
@@ -80,11 +85,37 @@ export function planReminders(
     plan.push({ id, kind: 'snooze', at: until, medicineId: s.medicineId, profileId: med.profileId, scheduledFor: s.scheduledFor });
   }
 
-  plan.sort((a, b) => a.at.getTime() - b.at.getTime());
-  return plan.slice(0, MAX_PENDING);
+  // Group reminders of the same person, kind, slot and trigger time into one notification.
+  const grouped = new Map<string, PlannedReminder[]>();
+  for (const r of plan) {
+    const gk = `${r.profileId}|${r.kind}|${r.scheduledFor}|${r.at.getTime()}`;
+    const list = grouped.get(gk);
+    if (list) list.push(r);
+    else grouped.set(gk, [r]);
+  }
+  const merged: PlannedReminder[] = [];
+  for (const list of grouped.values()) {
+    if (list.length === 1) {
+      merged.push(list[0]);
+    } else {
+      const first = list[0];
+      merged.push({
+        id: groupReminderId(first.kind, first.profileId, first.scheduledFor),
+        kind: first.kind,
+        at: first.at,
+        medicineId: first.medicineId,
+        medicineIds: list.map((x) => x.medicineId),
+        profileId: first.profileId,
+        scheduledFor: first.scheduledFor,
+      });
+    }
+  }
+
+  merged.sort((a, b) => a.at.getTime() - b.at.getTime());
+  return merged.slice(0, MAX_PENDING);
 }
 
-/** Parses the notification identifier back into its parts. */
+/** Parses a single-dose notification identifier back into its parts. */
 export function parseReminderId(id: string): { kind: PlannedKind; medicineId: string; scheduledFor: string } | null {
   const parts = id.split('|');
   if (parts.length !== 3) return null;
@@ -92,4 +123,14 @@ export function parseReminderId(id: string): { kind: PlannedKind; medicineId: st
   if (kind !== 'dose' && kind !== 'followup' && kind !== 'snooze') return null;
   if (Number.isNaN(parseSlot(scheduledFor).getTime())) return null;
   return { kind, medicineId, scheduledFor };
+}
+
+/** Parses a grouped-dose notification identifier back into its parts. */
+export function parseGroupReminderId(id: string): { kind: PlannedKind; profileId: string; scheduledFor: string } | null {
+  const parts = id.split('|');
+  if (parts.length !== 4 || parts[0] !== 'group') return null;
+  const [, kind, profileId, scheduledFor] = parts;
+  if (kind !== 'dose' && kind !== 'followup' && kind !== 'snooze') return null;
+  if (Number.isNaN(parseSlot(scheduledFor).getTime())) return null;
+  return { kind, profileId, scheduledFor };
 }

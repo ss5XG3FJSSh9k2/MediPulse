@@ -15,9 +15,11 @@ import {
   listProfiles,
   listSnoozes,
   logDose,
+  logDoses,
   snoozeDose,
+  snoozeDoses,
 } from '@/db/repo';
-import { parseReminderId, planReminders, type PlannedReminder } from '@/domain/reminderPlan';
+import { parseGroupReminderId, parseReminderId, planReminders, type PlannedReminder } from '@/domain/reminderPlan';
 import { isAppointmentReminderId, planAppointmentReminders } from '@/domain/appointments';
 import type { Medicine, Profile } from '@/domain/types';
 import { addDays, formatTime12, parseSlot } from '@/domain/time';
@@ -109,9 +111,31 @@ export async function requestExactAlarms(): Promise<boolean> {
   }
 }
 
-function contentFor(p: PlannedReminder, med: Medicine, profile: Profile | undefined, profileCount: number) {
+function contentFor(
+  p: PlannedReminder,
+  med: Medicine,
+  profile: Profile | undefined,
+  profileCount: number,
+  medById: Map<string, Medicine>,
+) {
   const who = profileCount > 1 && profile ? `${profile.name}: ` : '';
   const when = formatTime12(p.scheduledFor.slice(11));
+  if (p.medicineIds && p.medicineIds.length > 1) {
+    const names = p.medicineIds.map((id) => medById.get(id)?.name).filter((n): n is string => Boolean(n));
+    const joined = names.join(', ');
+    const body = joined.length > 120 ? `${joined.slice(0, 117)}…` : joined;
+    const title =
+      p.kind === 'followup'
+        ? `${who}${when}: Did you take ${p.medicineIds.length} medicines?`
+        : `${who}${when}: ${p.medicineIds.length} medicines`;
+    return {
+      title,
+      body,
+      data: { kind: p.kind, medicineIds: p.medicineIds, scheduledFor: p.scheduledFor, url: '/' },
+      categoryIdentifier: DOSE_CATEGORY,
+      sound: true,
+    } satisfies Notifications.NotificationContentInput;
+  }
   const food = med.food !== 'any' ? ` · ${foodLabel(med.food)}` : '';
   const strength = med.strength ? ` ${med.strength}` : '';
   const title =
@@ -173,7 +197,7 @@ async function rebuildOnce(): Promise<void> {
 
   const existing = await Notifications.getAllScheduledNotificationsAsync();
   for (const n of existing) {
-    if (parseReminderId(n.identifier) || isAppointmentReminderId(n.identifier)) {
+    if (parseReminderId(n.identifier) || parseGroupReminderId(n.identifier) || isAppointmentReminderId(n.identifier)) {
       await Notifications.cancelScheduledNotificationAsync(n.identifier);
     }
   }
@@ -224,7 +248,7 @@ async function rebuildOnce(): Promise<void> {
     try {
       await Notifications.scheduleNotificationAsync({
         identifier: p.id,
-        content: contentFor(p, med, profileById.get(med.profileId), profiles.length),
+        content: contentFor(p, med, profileById.get(med.profileId), profiles.length, medById),
         trigger: {
           type: Notifications.SchedulableTriggerInputTypes.DATE,
           date: p.at,
@@ -281,6 +305,7 @@ export async function handleResponse(response: Notifications.NotificationRespons
   const data = (req.content.data ?? {}) as {
     kind?: string;
     medicineId?: string;
+    medicineIds?: string[];
     scheduledFor?: string;
     url?: string;
     emergencyPhone?: string;
@@ -297,11 +322,29 @@ export async function handleResponse(response: Notifications.NotificationRespons
   }
 
   const parsed = parseReminderId(req.identifier);
+  const parsedGroup = parseGroupReminderId(req.identifier);
   const medicineId = parsed?.medicineId ?? data.medicineId;
-  const scheduledFor = parsed?.scheduledFor ?? data.scheduledFor;
+  const medicineIds = Array.isArray(data.medicineIds) ? data.medicineIds : undefined;
+  const scheduledFor = parsed?.scheduledFor ?? parsedGroup?.scheduledFor ?? data.scheduledFor;
 
   try {
-    if (medicineId && scheduledFor) {
+    if (medicineIds && medicineIds.length > 0 && scheduledFor) {
+      if (response.actionIdentifier === ACTION_TAKEN) {
+        const r = await logDoses(
+          medicineIds.map((id) => ({ medicineId: id, scheduledFor })),
+          'taken',
+        );
+        for (const m of r.lowStock) await notifyLowStock(m);
+      } else if (response.actionIdentifier === ACTION_SKIP) {
+        await logDoses(
+          medicineIds.map((id) => ({ medicineId: id, scheduledFor })),
+          'skipped',
+        );
+      } else if (response.actionIdentifier === ACTION_SNOOZE) {
+        const s = await getSettings();
+        await snoozeDoses(medicineIds, scheduledFor, s.snoozeMinutes);
+      }
+    } else if (medicineId && scheduledFor) {
       const med = await getMedicine(medicineId);
       if (med && !med.deletedAt) {
         if (response.actionIdentifier === ACTION_TAKEN) {

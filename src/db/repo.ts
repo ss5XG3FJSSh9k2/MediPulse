@@ -324,6 +324,53 @@ export interface LogResult {
   lowStock: Medicine | null; // set when this dose took the stock to the refill level
 }
 
+type SQLiteDb = Awaited<ReturnType<typeof getDb>>;
+
+async function logOneInTx(
+  db: SQLiteDb,
+  medicineId: string,
+  scheduledFor: string | null,
+  status: DoseStatus,
+  now: string,
+): Promise<LogResult> {
+  const row = await db.getFirstAsync<MedicineRow>('SELECT * FROM medicines WHERE id = ?', medicineId);
+  if (!row) throw new Error('Medicine not found');
+  const med = toMedicine(row);
+  let lowStock: Medicine | null = null;
+  const log: DoseLog = {
+    id: newId(), profileId: med.profileId, medicineId, scheduledFor, status,
+    loggedAt: now, note: '', updatedAt: now, deletedAt: null,
+  };
+  if (scheduledFor) {
+    const prev = await db.getFirstAsync<LogRow>(
+      'SELECT * FROM dose_logs WHERE medicine_id = ? AND scheduled_for = ? AND deleted_at IS NULL',
+      medicineId, scheduledFor,
+    );
+    if (prev) {
+      if (prev.status === 'taken' && med.stock != null) med.stock += med.doseAmount;
+      await db.runAsync('UPDATE dose_logs SET deleted_at = ?, updated_at = ? WHERE id = ?', now, now, prev.id);
+    }
+    await db.runAsync('DELETE FROM snoozes WHERE medicine_id = ? AND scheduled_for = ?', medicineId, scheduledFor);
+  }
+  await db.runAsync(
+    `INSERT INTO dose_logs (id, profile_id, medicine_id, scheduled_for, status, logged_at, note, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    log.id, log.profileId, log.medicineId, log.scheduledFor, log.status, log.loggedAt, log.note, log.updatedAt,
+  );
+  if (med.stock != null) {
+    const stored = row.stock ?? med.stock;
+    const base = med.stock;
+    const after = status === 'taken' ? Math.max(0, base - med.doseAmount) : base;
+    if (after !== stored) {
+      await db.runAsync('UPDATE medicines SET stock = ?, updated_at = ? WHERE id = ?', after, now, medicineId);
+    }
+    if (status === 'taken' && med.refillAt != null && after <= med.refillAt && stored > med.refillAt) {
+      lowStock = { ...med, stock: after };
+    }
+  }
+  return { log, lowStock };
+}
+
 /**
  * Marks a scheduled dose taken or skipped (or logs an as-needed dose when scheduledFor is null).
  * Taking a dose subtracts it from the stock.
@@ -334,63 +381,65 @@ export async function logDose(
   status: DoseStatus,
 ): Promise<LogResult> {
   const db = await getDb();
-  const med = await getMedicine(medicineId);
-  if (!med) throw new Error('Medicine not found');
   const now = nowIso();
-  let lowStock: Medicine | null = null;
-  const log: DoseLog = {
-    id: newId(), profileId: med.profileId, medicineId, scheduledFor, status,
-    loggedAt: now, note: '', updatedAt: now, deletedAt: null,
-  };
-
+  let result!: LogResult;
   await db.withTransactionAsync(async () => {
-    if (scheduledFor) {
-      const prev = await db.getFirstAsync<LogRow>(
-        'SELECT * FROM dose_logs WHERE medicine_id = ? AND scheduled_for = ? AND deleted_at IS NULL',
-        medicineId, scheduledFor,
-      );
-      if (prev) {
-        // Changing taken <-> skipped: give back or take stock accordingly.
-        if (prev.status === 'taken' && med.stock != null) med.stock += med.doseAmount;
-        await db.runAsync('UPDATE dose_logs SET deleted_at = ?, updated_at = ? WHERE id = ?', now, now, prev.id);
-      }
-      await db.runAsync('DELETE FROM snoozes WHERE medicine_id = ? AND scheduled_for = ?', medicineId, scheduledFor);
-    }
-    await db.runAsync(
-      `INSERT INTO dose_logs (id, profile_id, medicine_id, scheduled_for, status, logged_at, note, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-      log.id, log.profileId, log.medicineId, log.scheduledFor, log.status, log.loggedAt, log.note, log.updatedAt,
-    );
-    if (med.stock != null) {
-      const stored = (await getMedicine(medicineId))?.stock ?? med.stock;
-      const base = med.stock; // after any give-back above
-      const after = status === 'taken' ? Math.max(0, base - med.doseAmount) : base;
-      if (after !== stored) {
-        await db.runAsync('UPDATE medicines SET stock = ?, updated_at = ? WHERE id = ?', after, now, medicineId);
-      }
-      // Warn once, when this dose crosses the refill level.
-      if (status === 'taken' && med.refillAt != null && after <= med.refillAt && stored > med.refillAt) {
-        lowStock = { ...med, stock: after };
-      }
+    result = await logOneInTx(db, medicineId, scheduledFor, status, now);
+  });
+  emitDataChanged();
+  return result;
+}
+
+/** Logs several scheduled doses in one transaction and emits data-changed once. */
+export async function logDoses(
+  items: { medicineId: string; scheduledFor: string | null }[],
+  status: DoseStatus,
+): Promise<{ logs: DoseLog[]; lowStock: Medicine[] }> {
+  const db = await getDb();
+  const now = nowIso();
+  const logs: DoseLog[] = [];
+  const lowStock: Medicine[] = [];
+  await db.withTransactionAsync(async () => {
+    for (const item of items) {
+      const r = await logOneInTx(db, item.medicineId, item.scheduledFor, status, now);
+      logs.push(r.log);
+      if (r.lowStock) lowStock.push(r.lowStock);
     }
   });
   emitDataChanged();
-  return { log, lowStock };
+  return { logs, lowStock };
+}
+
+async function undoOneInTx(db: SQLiteDb, logId: string, now: string): Promise<void> {
+  const row = await db.getFirstAsync<LogRow>('SELECT * FROM dose_logs WHERE id = ?', logId);
+  if (!row || row.deleted_at) return;
+  await db.runAsync('UPDATE dose_logs SET deleted_at = ?, updated_at = ? WHERE id = ?', now, now, logId);
+  if (row.status === 'taken') {
+    await db.runAsync(
+      'UPDATE medicines SET stock = stock + dose_amount, updated_at = ? WHERE id = ? AND stock IS NOT NULL',
+      now, row.medicine_id,
+    );
+  }
 }
 
 /** Undo a logged dose: removes the log and gives the stock back if it was taken. */
 export async function undoDose(logId: string): Promise<void> {
   const db = await getDb();
   const now = nowIso();
-  const row = await db.getFirstAsync<LogRow>('SELECT * FROM dose_logs WHERE id = ?', logId);
-  if (!row || row.deleted_at) return;
   await db.withTransactionAsync(async () => {
-    await db.runAsync('UPDATE dose_logs SET deleted_at = ?, updated_at = ? WHERE id = ?', now, now, logId);
-    if (row.status === 'taken') {
-      await db.runAsync(
-        'UPDATE medicines SET stock = stock + dose_amount, updated_at = ? WHERE id = ? AND stock IS NOT NULL',
-        now, row.medicine_id,
-      );
+    await undoOneInTx(db, logId, now);
+  });
+  emitDataChanged();
+}
+
+/** Undo several logged doses in one transaction. */
+export async function undoDoses(logIds: string[]): Promise<void> {
+  if (logIds.length === 0) return;
+  const db = await getDb();
+  const now = nowIso();
+  await db.withTransactionAsync(async () => {
+    for (const id of logIds) {
+      await undoOneInTx(db, id, now);
     }
   });
   emitDataChanged();
@@ -411,6 +460,23 @@ export async function snoozeDose(medicineId: string, scheduledFor: string, minut
      ON CONFLICT(medicine_id, scheduled_for) DO UPDATE SET until = excluded.until`,
     medicineId, scheduledFor, until.toISOString(),
   );
+  emitDataChanged();
+  return until;
+}
+
+export async function snoozeDoses(medicineIds: string[], scheduledFor: string, minutes: number): Promise<Date> {
+  const db = await getDb();
+  const until = new Date(Date.now() + minutes * 60_000);
+  const iso = until.toISOString();
+  await db.withTransactionAsync(async () => {
+    for (const medicineId of medicineIds) {
+      await db.runAsync(
+        `INSERT INTO snoozes (medicine_id, scheduled_for, until) VALUES (?, ?, ?)
+         ON CONFLICT(medicine_id, scheduled_for) DO UPDATE SET until = excluded.until`,
+        medicineId, scheduledFor, iso,
+      );
+    }
+  });
   emitDataChanged();
   return until;
 }

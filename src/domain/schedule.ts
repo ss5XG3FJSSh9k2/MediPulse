@@ -158,3 +158,38 @@ export function daysLeftText(days: number): string {
 export function isLowStock(med: Medicine): boolean {
   return med.stock != null && med.refillAt != null && med.stock <= med.refillAt;
 }
+
+export interface TimeSlotGroup<T extends { occ: DoseOccurrence; state: OccurrenceState }> {
+  scheduledFor: string;
+  time: string;
+  at: Date;
+  state: OccurrenceState;
+  items: T[];
+}
+
+/** Groups open (upcoming/due/missed) dose items by their scheduled time slot, preserving order. */
+export function groupOpenByTime<T extends { occ: DoseOccurrence; state: OccurrenceState }>(
+  items: T[],
+): TimeSlotGroup<T>[] {
+  const groups: TimeSlotGroup<T>[] = [];
+  const bySlot = new Map<string, TimeSlotGroup<T>>();
+  for (const item of items) {
+    const slot = item.occ.scheduledFor;
+    let g = bySlot.get(slot);
+    if (!g) {
+      g = {
+        scheduledFor: slot,
+        time: slot.slice(11),
+        at: item.occ.at,
+        state: item.state,
+        items: [],
+      };
+      bySlot.set(slot, g);
+      groups.push(g);
+    }
+    g.items.push(item);
+    if (item.state === 'due') g.state = 'due';
+    else if (item.state === 'missed' && g.state === 'upcoming') g.state = 'missed';
+  }
+  return groups;
+}
