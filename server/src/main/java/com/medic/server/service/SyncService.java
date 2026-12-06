@@ -4,6 +4,7 @@ import com.medic.server.dto.AppointmentDto;
 import com.medic.server.dto.DoseLogDto;
 import com.medic.server.dto.MedicineDto;
 import com.medic.server.dto.ProfileDto;
+import com.medic.server.dto.PullResponse;
 import com.medic.server.dto.PushResponse;
 import com.medic.server.dto.SyncPayload;
 import com.medic.server.dto.VitalDto;
@@ -97,6 +98,36 @@ public class SyncService {
                 vitalsAccepted,
                 appointmentsAccepted
             )
+        );
+    }
+
+    @Transactional(readOnly = true)
+    public PullResponse pull(String userId, Instant since) {
+        Instant serverTime = Instant.now();
+
+        List<ProfileEntity> profiles = since == null
+            ? profileRepository.findByUserId(userId)
+            : profileRepository.findByUserIdAndServerUpdatedAtAfter(userId, since);
+        List<MedicineEntity> medicines = since == null
+            ? medicineRepository.findByUserId(userId)
+            : medicineRepository.findByUserIdAndServerUpdatedAtAfter(userId, since);
+        List<DoseLogEntity> doseLogs = since == null
+            ? doseLogRepository.findByUserId(userId)
+            : doseLogRepository.findByUserIdAndServerUpdatedAtAfter(userId, since);
+        List<VitalEntity> vitals = since == null
+            ? vitalRepository.findByUserId(userId)
+            : vitalRepository.findByUserIdAndServerUpdatedAtAfter(userId, since);
+        List<AppointmentEntity> appointments = since == null
+            ? appointmentRepository.findByUserId(userId)
+            : appointmentRepository.findByUserIdAndServerUpdatedAtAfter(userId, since);
+
+        return new PullResponse(
+            serverTime,
+            profiles.stream().map(SyncService::toProfileDto).toList(),
+            medicines.stream().map(SyncService::toMedicineDto).toList(),
+            doseLogs.stream().map(SyncService::toDoseLogDto).toList(),
+            vitals.stream().map(SyncService::toVitalDto).toList(),
+            appointments.stream().map(SyncService::toAppointmentDto).toList()
         );
     }
 
@@ -278,5 +309,98 @@ public class SyncService {
 
     private static <T> List<T> nonNullList(List<T> list) {
         return list != null ? list : List.of();
+    }
+
+    private static ProfileDto toProfileDto(ProfileEntity entity) {
+        return new ProfileDto(
+            entity.getId(),
+            entity.getName(),
+            entity.getRelation(),
+            entity.getColor(),
+            entity.getBirthDate(),
+            entity.getBloodGroup(),
+            entity.getAllergies(),
+            entity.getConditions(),
+            entity.getDoctorName(),
+            entity.getDoctorPhone(),
+            entity.getEmergencyName(),
+            entity.getEmergencyPhone(),
+            entity.getHealthNotes(),
+            entity.getCreatedAt(),
+            entity.getUpdatedAt(),
+            entity.getDeletedAt()
+        );
+    }
+
+    private static MedicineDto toMedicineDto(MedicineEntity entity) {
+        return new MedicineDto(
+            entity.getId(),
+            entity.getProfileId(),
+            entity.getName(),
+            entity.getForm(),
+            entity.getDoseAmount(),
+            entity.getDoseUnit(),
+            entity.getStrength(),
+            entity.getFood(),
+            entity.getNotes(),
+            entity.getColor(),
+            entity.getFrequency(),
+            entity.getTimes(),
+            entity.getWeekdays(),
+            entity.getIntervalDays(),
+            entity.getStartDate(),
+            entity.getEndDate(),
+            entity.getStock(),
+            entity.getRefillAt(),
+            entity.isPaused(),
+            entity.getCreatedAt(),
+            entity.getUpdatedAt(),
+            entity.getDeletedAt()
+        );
+    }
+
+    private static DoseLogDto toDoseLogDto(DoseLogEntity entity) {
+        return new DoseLogDto(
+            entity.getId(),
+            entity.getProfileId(),
+            entity.getMedicineId(),
+            entity.getScheduledFor(),
+            entity.getStatus(),
+            entity.getLoggedAt(),
+            entity.getNote(),
+            entity.getUpdatedAt(),
+            entity.getDeletedAt()
+        );
+    }
+
+    private static VitalDto toVitalDto(VitalEntity entity) {
+        return new VitalDto(
+            entity.getId(),
+            entity.getProfileId(),
+            entity.getKind(),
+            entity.getValue1(),
+            entity.getValue2(),
+            entity.getContext(),
+            entity.getTakenAt(),
+            entity.getNote(),
+            entity.getUpdatedAt(),
+            entity.getDeletedAt()
+        );
+    }
+
+    private static AppointmentDto toAppointmentDto(AppointmentEntity entity) {
+        return new AppointmentDto(
+            entity.getId(),
+            entity.getProfileId(),
+            entity.getTitle(),
+            entity.getDoctor(),
+            entity.getPlace(),
+            entity.getAt(),
+            entity.getNotes(),
+            entity.isDone(),
+            entity.getCreatedAt(),
+            entity.getUpdatedAt(),
+            entity.getDeletedAt()
+        );
     }
 }

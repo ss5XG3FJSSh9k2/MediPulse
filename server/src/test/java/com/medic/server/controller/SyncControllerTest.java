@@ -2,18 +2,22 @@ package com.medic.server.controller;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.medic.server.config.SecurityConfig;
+import com.medic.server.dto.PullResponse;
 import com.medic.server.dto.PushResponse;
 import com.medic.server.exception.ApiExceptionHandler;
 import com.medic.server.security.JwtAuthFilter;
 import com.medic.server.security.JwtService;
 import com.medic.server.service.SyncService;
 import java.time.Instant;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
@@ -60,5 +64,47 @@ class SyncControllerTest {
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.serverTime").value("2026-12-06T12:00:00Z"))
             .andExpect(jsonPath("$.accepted.profiles").value(1));
+    }
+
+    @Test
+    void pullWithoutTokenGives401() throws Exception {
+        mockMvc.perform(get("/api/sync"))
+            .andExpect(status().isUnauthorized())
+            .andExpect(jsonPath("$.message").value("Unauthorized"));
+    }
+
+    @Test
+    void pullWithTokenWithoutSinceReturnsPullResponse() throws Exception {
+        String token = jwtService.generateToken("user-1");
+        when(syncService.pull(eq("user-1"), isNull())).thenReturn(
+            new PullResponse(
+                Instant.parse("2026-12-06T12:00:00Z"),
+                List.of(), List.of(), List.of(), List.of(), List.of()
+            )
+        );
+
+        mockMvc.perform(get("/api/sync")
+                .header("Authorization", "Bearer " + token))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.serverTime").value("2026-12-06T12:00:00Z"))
+            .andExpect(jsonPath("$.profiles").isArray());
+    }
+
+    @Test
+    void pullWithSincePassesParsedInstant() throws Exception {
+        String token = jwtService.generateToken("user-1");
+        Instant since = Instant.parse("2026-12-06T10:00:00Z");
+        when(syncService.pull("user-1", since)).thenReturn(
+            new PullResponse(
+                Instant.parse("2026-12-06T12:00:00Z"),
+                List.of(), List.of(), List.of(), List.of(), List.of()
+            )
+        );
+
+        mockMvc.perform(get("/api/sync")
+                .param("since", "2026-12-06T10:00:00Z")
+                .header("Authorization", "Bearer " + token))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.serverTime").value("2026-12-06T12:00:00Z"));
     }
 }

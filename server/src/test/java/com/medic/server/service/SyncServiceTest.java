@@ -11,6 +11,7 @@ import static org.mockito.Mockito.when;
 import com.medic.server.dto.DoseLogDto;
 import com.medic.server.dto.MedicineDto;
 import com.medic.server.dto.ProfileDto;
+import com.medic.server.dto.PullResponse;
 import com.medic.server.dto.PushResponse;
 import com.medic.server.dto.SyncPayload;
 import com.medic.server.entity.DoseLogEntity;
@@ -223,6 +224,76 @@ class SyncServiceTest {
         assertThat(saved.getFood()).isEqualTo("any");
         assertThat(saved.getNotes()).isEmpty();
         assertThat(saved.getColor()).isEqualTo("#0F766E");
+    }
+
+    @Test
+    void pullWithSinceReturnsChangedRowsIncludingSoftDeletedAndTakesServerTimeBeforeQueries() {
+        Instant since = Instant.parse("2026-12-06T10:00:00Z");
+        Instant afterSince = Instant.parse("2026-12-06T11:00:00Z");
+
+        ProfileEntity active = new ProfileEntity();
+        active.setId("p-1");
+        active.setUserId(USER_ID);
+        active.setName("Mom");
+        active.setRelation("Mother");
+        active.setColor("#0F766E");
+        active.setAllergies(List.of());
+        active.setConditions(List.of());
+        active.setCreatedAt(afterSince);
+        active.setUpdatedAt(afterSince);
+        active.setServerUpdatedAt(afterSince);
+
+        ProfileEntity softDeleted = new ProfileEntity();
+        softDeleted.setId("p-2");
+        softDeleted.setUserId(USER_ID);
+        softDeleted.setName("Deleted");
+        softDeleted.setRelation("");
+        softDeleted.setColor("#0F766E");
+        softDeleted.setAllergies(List.of());
+        softDeleted.setConditions(List.of());
+        softDeleted.setCreatedAt(since);
+        softDeleted.setUpdatedAt(afterSince);
+        softDeleted.setDeletedAt(afterSince);
+        softDeleted.setServerUpdatedAt(afterSince);
+
+        when(profileRepository.findByUserIdAndServerUpdatedAtAfter(USER_ID, since))
+            .thenReturn(List.of(active, softDeleted));
+        when(medicineRepository.findByUserIdAndServerUpdatedAtAfter(USER_ID, since)).thenReturn(List.of());
+        when(doseLogRepository.findByUserIdAndServerUpdatedAtAfter(USER_ID, since)).thenReturn(List.of());
+        when(vitalRepository.findByUserIdAndServerUpdatedAtAfter(USER_ID, since)).thenReturn(List.of());
+        when(appointmentRepository.findByUserIdAndServerUpdatedAtAfter(USER_ID, since)).thenReturn(List.of());
+
+        Instant beforeCall = Instant.now();
+        PullResponse response = syncService.pull(USER_ID, since);
+        Instant afterCall = Instant.now();
+
+        assertThat(response.serverTime()).isBetween(beforeCall, afterCall);
+        assertThat(response.profiles()).hasSize(2);
+        assertThat(response.profiles().get(0).id()).isEqualTo("p-1");
+        assertThat(response.profiles().get(1).id()).isEqualTo("p-2");
+        assertThat(response.profiles().get(1).deletedAt()).isEqualTo(afterSince);
+
+        verify(profileRepository, never()).findByUserId(any());
+        verify(profileRepository).findByUserIdAndServerUpdatedAtAfter(USER_ID, since);
+    }
+
+    @Test
+    void pullWithoutSinceQueriesAllRowsForCurrentUserOnly() {
+        when(profileRepository.findByUserId(USER_ID)).thenReturn(List.of());
+        when(medicineRepository.findByUserId(USER_ID)).thenReturn(List.of());
+        when(doseLogRepository.findByUserId(USER_ID)).thenReturn(List.of());
+        when(vitalRepository.findByUserId(USER_ID)).thenReturn(List.of());
+        when(appointmentRepository.findByUserId(USER_ID)).thenReturn(List.of());
+
+        PullResponse response = syncService.pull(USER_ID, null);
+
+        assertThat(response.serverTime()).isNotNull();
+        verify(profileRepository).findByUserId(USER_ID);
+        verify(medicineRepository).findByUserId(USER_ID);
+        verify(doseLogRepository).findByUserId(USER_ID);
+        verify(vitalRepository).findByUserId(USER_ID);
+        verify(appointmentRepository).findByUserId(USER_ID);
+        verify(profileRepository, never()).findByUserIdAndServerUpdatedAtAfter(any(), any());
     }
 
     private static ProfileDto sampleProfile(String id, String name, Instant updatedAt, Instant deletedAt) {
